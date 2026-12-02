@@ -11,7 +11,7 @@ export default async function TripLayout({ children, params }: LayoutProps<"/tri
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-2xl font-semibold">{trip.name}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">{trip.name}</h1>
         <p className="text-sm text-stone-600">
           {trip.start_date} → {trip.end_date}
         </p>

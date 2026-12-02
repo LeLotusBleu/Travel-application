@@ -101,6 +101,9 @@ export type RouteLeg = {
   toTime: string | null;
   minutes: number | null;
   distanceM: number | null;
+  /** Coordinates of the points on either side of this leg, when the API provides them. */
+  fromCoord: LatLng | null;
+  toCoord: LatLng | null;
 };
 
 export type RouteOption = {
@@ -119,6 +122,14 @@ type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
 
+/** NAVITIME point sections carry `coord: { lat, lon }`; tolerate `lng` too. */
+export function readCoord(section: unknown): LatLng | null {
+  const c = (section as Json | undefined)?.coord;
+  const lat = num(c?.lat);
+  const lng = num(c?.lon ?? c?.lng);
+  return lat !== null && lng !== null ? { lat, lng } : null;
+}
+
 export function summariseRoutes(response: unknown): RouteOption[] {
   const items: Json[] = Array.isArray((response as Json)?.items) ? (response as Json).items : [];
   return items.map((item) => {
@@ -136,6 +147,8 @@ export function summariseRoutes(response: unknown): RouteOption[] {
         toTime: str(s.to_time),
         minutes: num(s.time),
         distanceM: num(s.distance),
+        fromCoord: readCoord(sections[idx - 1]),
+        toCoord: readCoord(sections[idx + 1]),
       });
     });
     return {

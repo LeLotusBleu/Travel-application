@@ -143,6 +143,23 @@ describe("navitime helpers", () => {
     expect(r.legs[1]).toMatchObject({ mode: "local_train", from: "福岡空港", to: "博多" });
   });
 
+  it("keeps the coordinates around each leg so the journey can be drawn", () => {
+    const [r] = summariseRoutes({
+      items: [
+        {
+          sections: [
+            { type: "point", name: "A", coord: { lat: 33.5, lon: 130.4 } },
+            { type: "move", move: "local_train", time: 5, line_name: "Line" },
+            { type: "point", name: "B", coord: { lat: 33.6, lon: 130.5 } },
+          ],
+        },
+      ],
+    });
+    expect(r.legs[0].fromCoord).toEqual({ lat: 33.5, lng: 130.4 });
+    expect(r.legs[0].toCoord).toEqual({ lat: 33.6, lng: 130.5 });
+    expect(summariseRoutes({ items: [{ sections: [{ type: "point" }, { type: "move", move: "walk" }, { type: "point" }] }] })[0].legs[0].fromCoord).toBeNull();
+  });
+
   it("tolerates an empty or odd response", () => {
     expect(summariseRoutes({})).toEqual([]);
     expect(summariseRoutes(null)).toEqual([]);

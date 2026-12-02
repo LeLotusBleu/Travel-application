@@ -2,8 +2,8 @@ import Link from "next/link";
 
 export function AppHeader({ email }: { email: string | undefined }) {
   return (
-    <header className="border-b border-stone-200 bg-white">
-      <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
+    <header className="sticky top-0 z-[1100] border-b border-stone-200 bg-white/90 backdrop-blur">
+      <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3">
         <Link href="/trips" className="font-semibold">
           Trip Planner
         </Link>
