@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { CityTile } from "@/components/CityTile";
+import { DemoFilm } from "@/components/DemoFilm";
 import { TripDates } from "@/components/TripDates";
 
 export const metadata: Metadata = {
@@ -280,13 +281,25 @@ export default function Landing() {
           </p>
           <div className="mt-8 flex flex-wrap items-center gap-4">
             <TryButton className="bg-ink text-white hover:bg-sign-deep" />
-            <a href="#itinerary" className="inline-flex min-h-12 items-center px-2 text-lg font-semibold text-sign underline underline-offset-4">
+            <a href="#demo" className="inline-flex min-h-12 items-center px-2 text-lg font-semibold text-sign underline underline-offset-4">
               See what it does
             </a>
           </div>
         </div>
         <DepartureBoard />
       </div>
+
+      <section id="demo" aria-labelledby="demo-h" className="border-t border-rule py-12 sm:py-16">
+        <div className="mx-auto max-w-5xl px-4">
+          <h2 id="demo-h" className="text-3xl leading-tight font-semibold tracking-tight text-balance sm:text-4xl">
+            See what it does.
+          </h2>
+          <p className="mt-3 max-w-prose text-lg text-ink-soft">Under three minutes: a picture becomes a trip, a ticket lands on the right day, and a short video turns into places to go. Sample data throughout.</p>
+          <div className="mt-8">
+            <DemoFilm />
+          </div>
+        </div>
+      </section>
 
       <Feature id="itinerary" line="#2563eb" name="Itinerary" title="Bring the plan you already have." visual={<UploadVisual />}>
         <p>Upload a JSON itinerary, or a screenshot or photo of one. JapanGoGo builds the trip day by day and pins every hotel, sight and restaurant on the map.</p>
