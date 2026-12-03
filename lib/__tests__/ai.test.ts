@@ -40,7 +40,7 @@ describe("extractJson", () => {
 });
 
 describe("schemas", () => {
-  const item = { type: "hotel", title: "Check-in", placeName: "Hotel X", address: null, startLocal: "2027-03-14", endLocal: null, confirmationCode: "ABC", details: null, priceAmount: null, priceCurrency: null };
+  const item = { type: "hotel", title: "Check-in", placeName: "Hotel X", destinationName: null, address: null, startLocal: "2027-03-14", endLocal: null, confirmationCode: "ABC", details: null, priceAmount: null, priceCurrency: null };
   it("accepts a booking with a date-only start", () => {
     expect(bookingResultSchema.safeParse({ items: [item] }).success).toBe(true);
   });
@@ -50,5 +50,25 @@ describe("schemas", () => {
   });
   it("accepts an empty spots result", () => {
     expect(spotsResultSchema.safeParse({ summary: "none", spots: [], caveats: null }).success).toBe(true);
+  });
+});
+
+import { ArrayItemExtractor } from "../ai/stream";
+
+describe("ArrayItemExtractor", () => {
+  const doc = '{"summary":"s","spots":[{"name":"A","route":{"steps":[{"mode":"walk"}]}},{"name":"B, with \\"quotes\\" and } braces"}],"caveats":null}';
+  it("emits each item as soon as it is complete, however the text is chunked", () => {
+    for (const size of [1, 3, 7, 50, doc.length]) {
+      const x = new ArrayItemExtractor("spots");
+      const got: unknown[] = [];
+      for (let i = 0; i < doc.length; i += size) got.push(...x.feed(doc.slice(i, i + size)));
+      expect(got).toEqual([{ name: "A", route: { steps: [{ mode: "walk" }] } }, { name: 'B, with "quotes" and } braces' }]);
+    }
+  });
+  it("emits nothing before the array starts or for an unfinished item", () => {
+    const x = new ArrayItemExtractor("spots");
+    expect(x.feed('{"summary":"hi')).toEqual([]);
+    expect(x.feed('","spots":[{"name":"A"')).toEqual([]);
+    expect(x.feed("}")).toEqual([{ name: "A" }]);
   });
 });

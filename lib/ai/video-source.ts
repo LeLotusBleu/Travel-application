@@ -89,3 +89,18 @@ export async function fetchThumbnail(src: string): Promise<string | null> {
     return null;
   }
 }
+
+/** Extra frames YouTube publishes for every video (~25/50/75% in). Failed or duplicate ones are skipped. */
+export async function fetchYoutubeFrames(videoId: string, already: string[] = []): Promise<string[]> {
+  if (!/^[\w-]{11}$/.test(videoId)) return [];
+  const got = await Promise.all([1, 2, 3].map((n) => fetchThumbnail(`https://i.ytimg.com/vi/${videoId}/hq${n}.jpg`)));
+  const seen = new Set(already);
+  const out: string[] = [];
+  for (const g of got) {
+    if (g && !seen.has(g)) {
+      seen.add(g);
+      out.push(g);
+    }
+  }
+  return out;
+}

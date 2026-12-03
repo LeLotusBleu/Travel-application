@@ -68,3 +68,7 @@ npm run build
 - There is no address search; places need coordinates. The map is Google Maps and needs `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`.
 - Members are invited by linking an existing account's email (no email invitations are sent).
 - The database policies were exercised against an in-process Postgres with a stand-in for Supabase Auth, not a live Supabase project.
+
+### How video analysis works
+
+The video tab looks at the title and caption, the video's own frames (YouTube: cover plus three thumbnails; or frames you take from an uploaded clip in the browser) and, when YouTube allows it, the auto captions. The "What we looked at" panel shows which of these were available. YouTube often withholds captions from servers, and TikTok only shares a title and cover image, so for TikTok save the video and use "Or upload the video itself" (frames are picked in your browser; the file is not uploaded and audio is not analysed). Set `OPENCODE_GO_REASONING` to `high` for slower, more careful answers.

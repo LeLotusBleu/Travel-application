@@ -1,21 +1,30 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { type NextRequest } from "next/server";
 import { apiUser, badRequest } from "@/lib/auth";
-import { aiMock, AiError, chatJson, type ChatPart } from "@/lib/ai/opencode";
-import { spotsResultSchema, type SpotsResult } from "@/lib/ai/schemas";
-import { fetchThumbnail, fetchVideoMeta, type VideoMeta } from "@/lib/ai/video-source";
+import { aiMock, AiError, chatJsonStream, type ChatPart } from "@/lib/ai/opencode";
+import { spotSchema, spotsResultSchema, type Spot } from "@/lib/ai/schemas";
+import { ndjsonResponse } from "@/lib/ai/stream";
+import { fetchThumbnail, fetchVideoMeta, fetchYoutubeFrames, type VideoMeta } from "@/lib/ai/video-source";
+import { fetchTranscript, youtubeVideoId, type Transcript } from "@/lib/ai/youtube";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
 type Origin = { placeId: string | null; name: string; nameLocal: string | null; address: string | null; city: string | null; lat: number | null; lng: number | null };
+/** One line of the "What we looked at" list the UI shows. */
+type Evidence = { id: string; label: string; ok: boolean; detail?: string };
+const MAX_SHOTS = 8;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-const MOCK: SpotsResult = {
-  summary: "Mock result: a dim sum restaurant mentioned in the caption.",
-  spots: [
-    { name: "Sample Dim Sum House", nameLocal: "示例点心楼", kind: "restaurant", category: "Dim sum", city: "Guangzhou", recommendation: "Order the shrimp rice rolls and baked BBQ pork buns.", priceEstimate: "about CNY 70-100 per person (estimate)", bestTime: "Weekday mornings, before 10:00", howToGetThere: "About 25 min: Metro Line 3 from the hotel area, then a 6 min walk (estimate).", evidence: "Named in the caption", confidence: "medium" },
-  ],
-  caveats: "Mock data: set AI_MOCK=false and add your key for real analysis.",
-};
+const MOCK: Spot[] = [
+  {
+    name: "Sample Dim Sum House", nameLocal: "示例点心楼", kind: "restaurant", category: "Dim sum", city: "Guangzhou",
+    recommendation: "Order the shrimp rice rolls and baked BBQ pork buns.",
+    price: { currency: "CNY", min: 70, max: 100, per: "person", approxBaseMin: 13, approxBaseMax: 18 },
+    bestTime: "Weekday mornings, before 10:00",
+    route: { totalMinutes: 28, costEstimate: "Metro about CNY 5", steps: [{ mode: "walk", text: "Walk to the nearest metro station", minutes: 6 }, { mode: "train", text: "Metro Line 3 toward Panyu Square, 5 stops", minutes: 16 }, { mode: "walk", text: "Walk to the restaurant", minutes: 6 }] },
+    evidence: "Said at 0:12: 'shrimp rice rolls'; named in the caption", confidence: "medium",
+  },
+];
 
 export async function POST(request: NextRequest, ctx: RouteContext<"/api/trips/[id]/ai/video">) {
   const { id: tripId } = await ctx.params;
@@ -32,8 +41,9 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/trips/[
   const caption = String(form.get("caption") ?? "").trim().slice(0, 4000);
   const dayId = String(form.get("dayId") ?? "");
   const originPlaceId = String(form.get("originPlaceId") ?? "");
-  const shots = form.getAll("images").filter((f): f is File => f instanceof File).slice(0, 3);
+  const shots = form.getAll("images").filter((f): f is File => f instanceof File).slice(0, MAX_SHOTS);
   if (!url && !caption && shots.length === 0) return badRequest("Paste a TikTok/YouTube link, a caption, or add a screenshot.");
+  for (const f of shots) if (!/^image\/(jpeg|png|webp|gif)$/.test(f.type) || f.size > 4_000_000) return badRequest("Screenshots must be JPEG/PNG/WebP/GIF under 4 MB.", 413);
 
   // ---- where the traveller is on that day: the chosen place, else the day's hotel, else its first stop.
   let origin: Origin | null = null;
@@ -54,59 +64,121 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/trips/[
     if (pick) origin = { placeId: pick.id, name: pick.name, nameLocal: pick.name_ja, address: pick.address, city, lat: pick.lat, lng: pick.lng };
   }
 
-  // ---- what the video says
-  let meta: VideoMeta | null = null;
-  if (url) {
-    try {
-      meta = await fetchVideoMeta(url);
-    } catch (e) {
-      if (e instanceof AiError) return badRequest(e.message, e.status);
-      throw e;
-    }
-  }
-  const parts: ChatPart[] = [];
-  const thumb = meta?.thumbnail ? await fetchThumbnail(meta.thumbnail) : null;
-  if (thumb) parts.push({ type: "image_url", image_url: { url: thumb } });
-  for (const f of shots) {
-    if (!/^image\/(jpeg|png|webp|gif)$/.test(f.type) || f.size > 4_000_000) return badRequest("Screenshots must be JPEG/PNG/WebP/GIF under 4 MB.", 413);
-    parts.push({ type: "image_url", image_url: { url: `data:${f.type};base64,${Buffer.from(await f.arrayBuffer()).toString("base64")}` } });
-  }
-  const evidence = [meta?.title && `Title/caption: ${meta.title}`, meta?.author && `Creator: ${meta.author}`, meta?.description && `Description: ${meta.description}`, caption && `Pasted caption: ${caption}`].filter(Boolean).join("\n");
-  if (!evidence && parts.length === 0) return badRequest("Could not read anything from that link. Paste the caption or add a screenshot of the video.", 422);
+  const shotParts: ChatPart[] = [];
+  for (const f of shots) shotParts.push({ type: "image_url", image_url: { url: `data:${f.type};base64,${Buffer.from(await f.arrayBuffer()).toString("base64")}` } });
 
-  const originText = origin
-    ? `${origin.name}${origin.nameLocal ? ` (${origin.nameLocal})` : ""}${origin.address ? `, ${origin.address}` : ""}${origin.city ? `, ${origin.city}` : ""}`
-    : city
-      ? `somewhere in ${city} (no hotel or stop set for this day)`
-      : "unknown (no day selected)";
-  parts.push({ type: "text", text: `Short video evidence:\n${evidence || "(no text; use the images)"}\n\nTraveller will start from: ${originText}` });
+  return ndjsonResponse(
+    async (send) => {
+      // ---- link metadata
+      let meta: VideoMeta | null = null;
+      if (url) {
+        send({ t: "stage", id: "link" });
+        meta = await fetchVideoMeta(url);
+      }
+      const video = meta ? { source: meta.source, url: meta.url, title: meta.title, author: meta.author, thumbnail: meta.thumbnail } : null;
+      const hasCaption = Boolean(meta?.title || meta?.description || caption);
+      const captionEv: Evidence = { id: "caption", label: "Title and description", ok: hasCaption, ...(hasCaption ? {} : { detail: "none found" }) };
+      const userEv: Evidence = { id: "user-frames", label: "Your screenshots / frames", ok: shots.length > 0, detail: shots.length ? String(shots.length) : "none added" };
+      // `evidence` is not in AiEvent's meta type yet; spreading keeps the call type-safe.
+      const sendMeta = (evidence: Evidence[]) => send({ t: "meta", origin, video, ...{ evidence } });
+      sendMeta([captionEv, { id: "transcript", label: "Spoken words", ok: false, detail: "checking" }, { id: "frames", label: "Video frames", ok: false, detail: "checking" }, userEv]);
 
-  const base = { origin, video: meta ? { source: meta.source, url: meta.url, title: meta.title, author: meta.author } : null, hadThumbnail: Boolean(thumb) };
-  if (aiMock()) return NextResponse.json({ ...base, ...MOCK, mock: true });
+      // ---- what is said
+      send({ t: "stage", id: "transcript" });
+      const ytId = meta?.source === "youtube" ? youtubeVideoId(meta.url) : null;
+      let transcript: Transcript | null = null;
+      let transcriptWhy = meta?.source === "tiktok" ? "TikTok only shares the title and cover image" : "no video link given";
+      if (ytId) {
+        const r = await fetchTranscript(ytId);
+        transcript = r.transcript;
+        transcriptWhy = r.reason ?? "unavailable";
+      }
+      const transcriptEv: Evidence = transcript
+        ? { id: "transcript", label: transcript.auto ? "Spoken words (auto captions)" : "Spoken words (captions)", ok: true, detail: `${transcript.lines} lines` }
+        : { id: "transcript", label: "Spoken words", ok: false, detail: transcriptWhy };
 
-  try {
-    const result = await chatJson(
-      [
-        {
-          role: "system",
-          content: [
-            "You turn a TikTok/YouTube short's caption, description and frames into concrete travel recommendations. Reply with JSON only.",
-            "Only list places the evidence actually names or clearly shows (signage, captions, on-screen text). Never guess a venue from a vibe. If nothing identifiable, return an empty spots list and say why in caveats.",
-            "Give names in English and, when the place is in a non-Latin-script country, in the local script too (useful for maps and taxi drivers).",
-            `For each spot explain what it is and what to order/see, a rough per-person price as an explicit estimate (trip base currency is ${trip.base_currency}; prefer the local currency and say so), best time to go if known, and how to get there from the traveller's starting point: mode, line/route, rough minutes. Label travel time and prices as estimates; you have no live data.`,
-            "Use transport that exists in that city (e.g. metro lines, buses, ride-hailing apps). If the starting point is unknown, say how to reach it from the city centre instead.",
-            "confidence: high = the venue name is stated; medium = strongly implied; low = a guess. Keep each field short.",
-            'Shape: {"summary","spots":[{name,nameLocal,kind,category,city,recommendation,priceEstimate,bestTime,howToGetThere,evidence,confidence}],"caveats"}.',
-          ].join("\n"),
+      // ---- what is shown
+      send({ t: "stage", id: "frames" });
+      const thumb = meta?.thumbnail ? await fetchThumbnail(meta.thumbnail) : null;
+      const extra = ytId ? await fetchYoutubeFrames(ytId, thumb ? [thumb] : []) : [];
+      const videoFrames = [...(thumb ? [thumb] : []), ...extra];
+      const framesEv: Evidence = videoFrames.length
+        ? { id: "frames", label: "Video frames", ok: true, detail: `${videoFrames.length} frame${videoFrames.length === 1 ? "" : "s"}${meta?.source === "tiktok" ? " (cover image only)" : ""}` }
+        : { id: "frames", label: "Video frames", ok: false, detail: "no thumbnails available" };
+      sendMeta([captionEv, transcriptEv, framesEv, userEv]);
+
+      const parts: ChatPart[] = [...videoFrames.map((u): ChatPart => ({ type: "image_url", image_url: { url: u } })), ...shotParts];
+      const evidence = [meta?.title && `Title/caption: ${meta.title}`, meta?.author && `Creator: ${meta.author}`, meta?.description && `Description: ${meta.description}`, caption && `Pasted caption: ${caption}`].filter(Boolean).join("\n");
+      if (!evidence && !transcript && parts.length === 0) throw new AiError("Could not read anything from that link. Paste the caption or add a screenshot of the video.");
+
+      const originText = origin
+        ? `${origin.name}${origin.nameLocal ? ` (${origin.nameLocal})` : ""}${origin.address ? `, ${origin.address}` : ""}${origin.city ? `, ${origin.city}` : ""}`
+        : city
+          ? `somewhere in ${city} (no hotel or stop set for this day)`
+          : "unknown (no day selected)";
+      const frameNote = parts.length
+        ? `Images attached, in order: ${[
+            videoFrames.length ? `frame 1 = cover image${extra.length ? `, frames 2-${1 + extra.length} = video frames from partway through` : ""}` : "",
+            shotParts.length ? `frames ${videoFrames.length + 1}-${parts.length} = screenshots from the traveller` : "",
+          ]
+            .filter(Boolean)
+            .join("; ")}.`
+        : "No images available.";
+      parts.push({
+        type: "text",
+        text: [
+          `Short video evidence:\n${evidence || "(no caption text)"}`,
+          `Spoken transcript (${transcript ? `${transcript.lang}, ${transcript.auto ? "auto-generated, may mishear names" : "captions"}` : "unavailable"}):\n${transcript?.text ?? `(none: ${transcriptWhy})`}`,
+          frameNote,
+          `Traveller will start from: ${originText}`,
+        ].join("\n\n"),
+      });
+
+      send({ t: "stage", id: "ai" });
+      if (aiMock()) {
+        for (const spot of MOCK) {
+          await sleep(900);
+          send({ t: "item", data: spot });
+        }
+        send({ t: "done", summary: "Sample result (AI_MOCK is on).", caveats: null });
+        return;
+      }
+
+      const seen = new Set<string>();
+      const result = await chatJsonStream({
+        messages: [
+          {
+            role: "system",
+            content: [
+              "You turn a TikTok/YouTube short into concrete travel recommendations. Base the analysis on the CONTENT of the video: rely on what is said (the spoken transcript, which is auto-generated and may mishear place names) and what is shown (the frames, including signage and on-screen text) over the title or caption alone. Reply with JSON only.",
+              "List every venue that is named in the transcript or visible in a frame (sign, menu, storefront, on-screen text), even if the title names none. Never guess a venue from a vibe. If nothing is identifiable, return an empty spots list and say why in caveats (for example that only the caption was available).",
+              "In each spot's evidence field, name the source briefly, e.g. \"Said at 0:12: 'we are at Diandude'\", \"Sign visible in frame 2\", \"Named in the caption\". If the transcript is missing, say so in caveats and lean on the frames and caption. List each place once.",
+              "Give names in English and, when the place is in a non-Latin-script country, in the local script too (useful for maps and taxi drivers).",
+              `For each spot: what it is and what to order/see; price as a rough cost in the LOCAL currency as numbers (currency = ISO 4217 code, min and max, e.g. JPY 1300 to 1700 per person; max null for a single figure; per = person, group or item), plus approxBaseMin/approxBaseMax as your rough conversion into the trip base currency (${trip.base_currency}), or null if unsure; these are estimates. Use price null if there is no basis. bestTime if known.`,
+              "route is how to get there from the traveller's starting point as ordered steps. Each step has a mode (walk, train for metro/rail/tram, bus, express for fast/intercity rail, taxi for taxi or ride-hailing, other), short text naming the line/route and stops, and minutes. totalMinutes is the sum, costEstimate the rough fare. These are estimates: you have no live data, so use null rather than invent exact times.",
+              "Use transport that exists in that city (metro lines, buses, ride-hailing apps). If the starting point is unknown, route from the city centre instead.",
+              "confidence: high = the venue name is stated; medium = strongly implied; low = a guess. Keep each field short.",
+              'Shape: {"summary","spots":[{name,nameLocal,kind,category,city,recommendation,price:{currency,min,max,per,approxBaseMin,approxBaseMax}|null,bestTime,route:{totalMinutes,costEstimate,steps:[{mode,text,minutes}]},evidence,confidence}],"caveats"}. Write summary first, then spots.',
+            ].join("\n"),
+          },
+          { role: "user", content: parts },
+        ],
+        schema: spotsResultSchema,
+        itemSchema: spotSchema,
+        arrayKey: "spots",
+        name: "video_spots",
+        handlers: {
+          onItem: (data) => {
+            const key = String((data as { name?: unknown })?.name ?? "").trim().toLowerCase();
+            if (key && seen.has(key)) return;
+            seen.add(key);
+            send({ t: "item", data });
+          },
+          onProgress: (chars, thinking) => send({ t: "progress", chars, thinking }),
         },
-        { role: "user", content: parts },
-      ],
-      spotsResultSchema,
-      "video_spots",
-    );
-    return NextResponse.json({ ...base, ...result });
-  } catch (e) {
-    if (e instanceof AiError) return badRequest(e.message, e.status);
-    throw e;
-  }
+      });
+      send({ t: "done", summary: result?.summary ?? null, caveats: result?.caveats ?? null });
+    },
+    (e) => (e instanceof AiError ? e.message : "Something went wrong analysing that video."),
+  );
 }
