@@ -30,6 +30,15 @@ Subscribe to the NAVITIME Route (Totalnavi) API on RapidAPI (the free Basic plan
 3. **Itinerary tab:** view each day, reorder or remove stops, set times, add places by latitude/longitude, add spending (food, shopping, ...) against a place, and check a route between two stops.
 4. **Finances tab:** see who owes whom, record the payment with "Mark as paid", add transactions (equal split or custom amounts), see budget against spending, and link Traveler 2's account by email (they must sign up first).
 
+## Smart add (AI)
+
+The **Smart add** tab uses an [OpenCode Go](https://opencode.ai) key (`OPENCODE_GO_API_KEY`, server-side only; `AI_MOCK=true` returns sample results without a key).
+
+- **Scan a booking:** upload a screenshot/photo of a flight, hotel or train confirmation (or paste the email text). The model extracts the booking, you review it, and it is added to the day with that date, with the time and confirmation number in the stop note. Images only: screenshot a PDF first.
+- **Find places from a short video:** paste a TikTok or YouTube Shorts link. The caption/description (via oEmbed) and thumbnail are analysed, optionally with pasted caption or screenshots when a link yields little. Pick the day and where you start (default: that day's hotel). Each recommendation shows what it is, a rough price, how to get there, Google rating/price and a Google Maps directions link, and can be added to the day.
+- Model is `OPENCODE_GO_MODEL` (default `deepseek-v4.1-flash`; it must accept images).
+- Limits: the app never downloads the video itself, so it only sees the caption, description, thumbnail and any screenshots you give it. Travel times and prices from the model are estimates. NAVITIME only covers Japan, so outside Japan use the Google Maps link for real directions.
+
 ## Route lookups and the 500-call limit
 
 - Routes are **timetable searches** for the planned departure time, not live delay data.
@@ -59,3 +68,7 @@ npm run build
 - There is no address search; places need coordinates. The map is Google Maps and needs `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`.
 - Members are invited by linking an existing account's email (no email invitations are sent).
 - The database policies were exercised against an in-process Postgres with a stand-in for Supabase Auth, not a live Supabase project.
+
+### How video analysis works
+
+The video tab looks at the title and caption, the video's own frames (YouTube: cover plus three thumbnails; or frames you take from an uploaded clip in the browser) and, when YouTube allows it, the auto captions. The "What we looked at" panel shows which of these were available. YouTube often withholds captions from servers, and TikTok only shares a title and cover image, so for TikTok save the video and use "Or upload the video itself" (frames are picked in your browser; the file is not uploaded and audio is not analysed). Set `OPENCODE_GO_REASONING` to `high` for slower, more careful answers.
