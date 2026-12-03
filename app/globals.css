@@ -64,6 +64,15 @@ textarea {
   scrollbar-color: var(--color-rule) transparent;
 }
 
+/* Native modal dialogs (ModalSheet): stop scroll gestures over the sheet or its backdrop reaching the page behind. */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .sheet-in {
     animation: sheet-in 220ms cubic-bezier(0.16, 1, 0.3, 1);

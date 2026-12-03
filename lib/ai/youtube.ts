@@ -72,7 +72,7 @@ export function extractCaptionTracks(html: string): CaptionTrack[] {
 export function pickTrack(tracks: CaptionTrack[]): CaptionTrack | null {
   if (!tracks.length) return null;
   const score = (t: CaptionTrack) => (t.languageCode.toLowerCase().startsWith("en") ? 2 : 0) + (t.auto ? 0 : 1);
-  return [...tracks].sort((a, b) => score(b) - score(a))[0];
+  return tracks.toSorted((a, b) => score(b) - score(a))[0];
 }
 
 const mmss = (ms: number) => {

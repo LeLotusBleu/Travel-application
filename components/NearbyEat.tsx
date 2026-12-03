@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { loadGoogleMaps } from "./MapView";
+import { ModalSheet } from "./ModalSheet";
 
 export type EatOrigin = { lat: number; lng: number; label: string };
 
@@ -150,107 +151,97 @@ export function NearbyEat({ open, onClose, presetOrigin }: { open: boolean; onCl
     return () => clearTimeout(t);
   }, [open, run, reload]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, close]);
-
   if (!open) return null;
 
-  const items = state.status === "ready" ? [...state.items].sort(sort === "near" ? (a, b) => a.metres - b.metres : (a, b) => (b.rating ?? 0) - (a.rating ?? 0) || a.metres - b.metres) : [];
+  const items = state.status === "ready" ? state.items.toSorted(sort === "near" ? (a, b) => a.metres - b.metres : (a, b) => (b.rating ?? 0) - (a.rating ?? 0) || a.metres - b.metres) : [];
   const busy = state.status === "idle" || state.status === "loading";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end bg-ink/50 lg:items-center lg:justify-center" onClick={close}>
-      <div
-        role="dialog"
-        aria-label="Places to eat nearby"
-        className="sheet-in flex max-h-[88dvh] w-full flex-col rounded-t-2xl bg-panel shadow-[0_-8px_24px_rgba(15,27,42,0.2)] lg:max-w-lg lg:rounded-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between gap-3 px-4 pt-3 pb-2">
-          <h3 className="text-lg font-semibold">Eat nearby</h3>
-          <button className={btn} onClick={close} autoFocus>
-            Close
+    <ModalSheet
+      label="Places to eat nearby"
+      onClose={close}
+      className="max-h-[88dvh] flex-col rounded-t-2xl shadow-[0_-8px_24px_rgba(15,27,42,0.2)] open:flex lg:max-w-lg lg:rounded-2xl"
+    >
+      <div className="flex items-center justify-between gap-3 px-4 pt-3 pb-2">
+        <h3 className="text-lg font-semibold">Eat nearby</h3>
+        <button className={btn} onClick={close} autoFocus>
+          Close
+        </button>
+      </div>
+
+      <div className="px-4 pb-2">
+        <div role="group" aria-label="Sort" className="grid grid-cols-2 gap-1 rounded-lg bg-ground p-1">
+          <button className={seg(sort === "near")} aria-pressed={sort === "near"} onClick={() => setSort("near")}>
+            Nearest
+          </button>
+          <button className={seg(sort === "rated")} aria-pressed={sort === "rated"} onClick={() => setSort("rated")}>
+            Top rated
           </button>
         </div>
-
-        <div className="px-4 pb-2">
-          <div role="group" aria-label="Sort" className="grid grid-cols-2 gap-1 rounded-lg bg-ground p-1">
-            <button className={seg(sort === "near")} aria-pressed={sort === "near"} onClick={() => setSort("near")}>
-              Nearest
-            </button>
-            <button className={seg(sort === "rated")} aria-pressed={sort === "rated"} onClick={() => setSort("rated")}>
-              Top rated
-            </button>
-          </div>
-        </div>
-
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-[max(1rem,env(safe-area-inset-bottom))]" aria-live="polite">
-          {busy && <p className="py-6 text-base text-ink-soft">Looking for places to eat…</p>}
-
-          {state.status === "error" && (
-            <div role="alert" className="space-y-3 py-4">
-              <p className="text-base font-medium text-alert">{state.message}</p>
-              <div className="flex flex-wrap gap-2">
-                <button className={btn} onClick={() => setReload((n) => n + 1)}>
-                  Try again
-                </button>
-              </div>
-            </div>
-          )}
-
-          {state.status === "ready" && (
-            <>
-              <p className="pb-2 text-sm text-ink-soft">
-                {items.length} {items.length === 1 ? "place" : "places"} within {RADIUS_M} m, {state.from}
-              </p>
-              {items.length === 0 && <p className="py-4 text-base text-ink-soft">Nothing found this close. Try searching near a stop.</p>}
-              <ul className="divide-y divide-rule">
-                {items.map((p) => (
-                  <li key={p.id} className="py-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="text-base font-semibold text-balance">{p.name}</p>
-                        <p className="text-sm text-ink-soft">
-                          {[p.kind, p.price ? "¥".repeat(p.price) : null].filter(Boolean).join(" · ")}
-                        </p>
-                      </div>
-                      <p className="shrink-0 text-right text-sm font-semibold tabular-nums">
-                        {p.metres < 1000 ? `${p.metres} m` : `${(p.metres / 1000).toFixed(1)} km`}
-                        <span className="block font-normal text-ink-soft">{Math.max(1, Math.round(p.metres / WALK_M_PER_MIN))} min walk</span>
-                      </p>
-                    </div>
-                    <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                      <p className="text-sm text-ink-soft">
-                        {p.rating !== null ? (
-                          <span className="font-semibold text-ink">
-                            {p.rating.toFixed(1)}
-                            <span aria-hidden="true"> ★</span>
-                            <span className="sr-only"> out of 5</span>
-                          </span>
-                        ) : (
-                          "No rating"
-                        )}
-                        {p.ratings !== null && <span> ({p.ratings.toLocaleString()})</span>}
-                        {p.open !== null && <span className={`ml-2 font-semibold ${p.open ? "text-ink" : "text-alert"}`}>{p.open ? "Open now" : "Closed now"}</span>}
-                      </p>
-                      {p.url && (
-                        <a className="inline-flex min-h-11 items-center font-semibold text-sign underline underline-offset-2" href={p.url} target="_blank" rel="noopener noreferrer">
-                          Open in Maps
-                        </a>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-              <p className="pt-2 text-sm text-ink-soft">Ratings and hours come from Google Maps.</p>
-            </>
-          )}
-        </div>
       </div>
-    </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-[max(1rem,env(safe-area-inset-bottom))]" aria-live="polite">
+        {busy && <p className="py-6 text-base text-ink-soft">Looking for places to eat…</p>}
+
+        {state.status === "error" && (
+          <div role="alert" className="space-y-3 py-4">
+            <p className="text-base font-medium text-alert">{state.message}</p>
+            <div className="flex flex-wrap gap-2">
+              <button className={btn} onClick={() => setReload((n) => n + 1)}>
+                Try again
+              </button>
+            </div>
+          </div>
+        )}
+
+        {state.status === "ready" && (
+          <>
+            <p className="pb-2 text-sm text-ink-soft">
+              {items.length} {items.length === 1 ? "place" : "places"} within {RADIUS_M} m, {state.from}
+            </p>
+            {items.length === 0 && <p className="py-4 text-base text-ink-soft">Nothing found this close. Try searching near a stop.</p>}
+            <ul className="divide-y divide-rule">
+              {items.map((p) => (
+                <li key={p.id} className="py-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-base font-semibold text-balance">{p.name}</p>
+                      <p className="text-sm text-ink-soft">
+                        {[p.kind, p.price ? "¥".repeat(p.price) : null].filter(Boolean).join(" · ")}
+                      </p>
+                    </div>
+                    <p className="shrink-0 text-right text-sm font-semibold tabular-nums">
+                      {p.metres < 1000 ? `${p.metres} m` : `${(p.metres / 1000).toFixed(1)} km`}
+                      <span className="block font-normal text-ink-soft">{Math.max(1, Math.round(p.metres / WALK_M_PER_MIN))} min walk</span>
+                    </p>
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                    <p className="text-sm text-ink-soft">
+                      {p.rating !== null ? (
+                        <span className="font-semibold text-ink">
+                          {p.rating.toFixed(1)}
+                          <span aria-hidden="true"> ★</span>
+                          <span className="sr-only"> out of 5</span>
+                        </span>
+                      ) : (
+                        "No rating"
+                      )}
+                      {p.ratings !== null && <span> ({p.ratings.toLocaleString()})</span>}
+                      {p.open !== null && <span className={`ml-2 font-semibold ${p.open ? "text-ink" : "text-alert"}`}>{p.open ? "Open now" : "Closed now"}</span>}
+                    </p>
+                    {p.url && (
+                      <a className="inline-flex min-h-11 items-center font-semibold text-sign underline underline-offset-2" href={p.url} target="_blank" rel="noopener noreferrer">
+                        Open in Maps
+                      </a>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <p className="pt-2 text-sm text-ink-soft">Ratings and hours come from Google Maps.</p>
+          </>
+        )}
+      </div>
+    </ModalSheet>
   );
 }
