@@ -1,17 +1,18 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import type { DayView, MemberView, PlaceView, RouteResult, StopView, TripView } from "./types";
-import type { MapRoute, MapStop } from "./MapView";
+import { colourFor, MODE_LEGEND, type MapRoute, type MapStop } from "./MapView";
+import type { RouteLeg, RouteOption } from "@/lib/navitime";
 import { formatMoney } from "@/lib/money";
 import { toLocalHm, toLocalIso } from "@/lib/time";
 
-// Leaflet touches `window`, so it is loaded in the browser only.
+// The Maps API touches `window`, so it is loaded in the browser only.
 const MapView = dynamic(() => import("./MapView").then((m) => m.MapView), {
   ssr: false,
-  loading: () => <div className="h-[22rem] animate-pulse rounded-xl border border-stone-200 bg-stone-100 lg:h-[32rem]" />,
+  loading: () => <div className="h-[22rem] animate-pulse rounded-xl border border-rule bg-panel lg:h-[32rem]" />,
 });
 
 type CallResult<T = Record<string, unknown>> = { ok: boolean; status: number; data: T & { error?: string } };
@@ -22,19 +23,17 @@ async function call<T = Record<string, unknown>>(method: string, url: string, bo
   return { ok: res.ok, status: res.status, data };
 }
 
-const input = "rounded-md border border-stone-300 bg-white px-2 py-1 text-sm focus:border-stone-500 focus:outline-none focus:ring-2 focus:ring-stone-200";
-const btn = "rounded-md border border-stone-300 bg-white px-2 py-1 text-xs font-medium text-stone-700 hover:bg-stone-100 disabled:opacity-40";
+type Run = (p: Promise<CallResult>) => Promise<boolean>;
+
+const field = "min-h-11 rounded-lg border border-rule bg-panel px-3 text-base text-ink placeholder:text-ink-soft/70";
+const btn = "inline-flex min-h-11 items-center justify-center rounded-lg border border-rule bg-panel px-3 py-2 text-left text-sm font-semibold text-ink hover:border-ink-soft disabled:opacity-40";
+const btnPrimary = "inline-flex min-h-11 items-center justify-center rounded-lg bg-ink px-4 text-sm font-semibold text-white hover:bg-sign-deep disabled:opacity-40";
 
 type RouteState = { result: RouteResult; selected: number };
 type RouteStore = Record<string, RouteState>;
 const pairKey = (fromId: string, toId: string) => `${fromId}>${toId}`;
-
-const KIND_STYLE: Record<string, string> = {
-  hotel: "bg-indigo-100 text-indigo-800",
-  restaurant: "bg-orange-100 text-orange-800",
-  site: "bg-emerald-100 text-emerald-800",
-  hub: "bg-sky-100 text-sky-800",
-};
+/** Prefer the fastest option that uses public transport; fall back to the first (e.g. walk-only) option. */
+const defaultRouteIndex = (routes: RouteOption[]) => Math.max(0, routes.findIndex((r) => r.legs.some((l) => l.mode !== "walk")));
 
 function dayLabel(date: string) {
   const d = new Date(`${date}T00:00:00Z`);
@@ -45,14 +44,66 @@ function dayLabel(date: string) {
   };
 }
 
+/** Calendar date (yyyy-mm-dd) of an instant in the trip's timezone. */
+function dateInZone(now: Date, timeZone: string) {
+  return now.toLocaleDateString("en-CA", { timeZone });
+}
+
+const MODE_NAME: Record<string, string> = {
+  walk: "Walk",
+  local_train: "Train",
+  rapid_train: "Train",
+  express_train: "Express",
+  ultraexpress_train: "Limited express",
+  superexpress_train: "Shinkansen",
+  sleeper_ultraexpress: "Sleeper",
+  ordinary_bus: "Bus",
+  highway_bus: "Bus",
+  ship: "Ferry",
+  plane: "Flight",
+};
+const modeName = (mode: string) => MODE_NAME[mode] ?? mode.replace(/_/g, " ");
+
+function useNow() {
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => {
+    const first = setTimeout(() => setNow(new Date()), 0);
+    const t = setInterval(() => setNow(new Date()), 60_000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(t);
+    };
+  }, []);
+  return now;
+}
+
+function useIsDesktop() {
+  const [desktop, setDesktop] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const update = () => setDesktop(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+  return desktop;
+}
+
 export function ItineraryView({ trip, days, places, members }: { trip: TripView; days: DayView[]; places: PlaceView[]; members: MemberView[] }) {
   const router = useRouter();
+  const now = useNow();
+  const isDesktop = useIsDesktop();
   const [error, setError] = useState<string | null>(null);
-  const [activeDayId, setActiveDayId] = useState(days[0]?.id ?? "");
+  // Open on today when the trip is running; otherwise on the first day.
+  const [activeDayId, setActiveDayId] = useState(() => {
+    const today = dateInZone(new Date(), trip.timezone);
+    return (days.find((d) => d.date === today) ?? days[0])?.id ?? "";
+  });
   const [activeStopId, setActiveStopId] = useState<string | null>(null);
   const [routes, setRoutes] = useState<RouteStore>({});
+  const [mapOpen, setMapOpen] = useState(false);
 
-  async function run(p: Promise<CallResult>) {
+  const run: Run = async (p) => {
     const r = await p;
     if (!r.ok) setError(r.data.error ?? `Request failed (${r.status})`);
     else {
@@ -60,10 +111,26 @@ export function ItineraryView({ trip, days, places, members }: { trip: TripView;
       router.refresh();
     }
     return r.ok;
-  }
+  };
 
   const dayIndex = Math.max(0, days.findIndex((d) => d.id === activeDayId));
   const day = days[dayIndex];
+  const todayDate = now ? dateInZone(now, trip.timezone) : null;
+  const isToday = Boolean(day && todayDate === day.date);
+
+  // "Next" is the first stop that has not started yet, on today's page only.
+  const nextStopId = useMemo(() => {
+    if (!day || !isToday || !now) return null;
+    return day.stops.find((s) => s.plannedStart && new Date(s.plannedStart).getTime() > now.getTime())?.id ?? null;
+  }, [day, isToday, now]);
+
+  // On today's page, bring the Next stop into the first screen once, so "where next" is answered on open.
+  const scrolledToNext = useRef(false);
+  useEffect(() => {
+    if (!nextStopId || scrolledToNext.current) return;
+    scrolledToNext.current = true;
+    document.querySelector('[data-next="true"]')?.scrollIntoView({ block: "start" });
+  }, [nextStopId]);
 
   const mapStops = useMemo<MapStop[]>(
     () =>
@@ -90,49 +157,49 @@ export function ItineraryView({ trip, days, places, members }: { trip: TripView;
     return out;
   }, [day, routes]);
 
-  if (days.length === 0) return <p className="text-sm text-stone-600">This trip has no days yet.</p>;
+  useEffect(() => {
+    if (!mapOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMapOpen(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mapOpen]);
+
+  if (days.length === 0) return <p className="text-base text-ink-soft">This trip has no days yet. Import an itinerary from the trips page to get started.</p>;
+
+  const mapBlock =
+    mapStops.length > 0 ? (
+      <MapView stops={mapStops} routes={mapRoutes} activeStopId={activeStopId} mapClassName={isDesktop ? "h-[32rem]" : "h-[46dvh]"} />
+    ) : (
+      <div className="rounded-xl border border-dashed border-rule p-6 text-base text-ink-soft">Add a pin to this day&apos;s places (Edit place) to see them on the map.</div>
+    );
 
   return (
-    <div className="space-y-5">
-      {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+    <div className="space-y-5 pb-24 lg:pb-0">
+      {error && (
+        <p role="alert" className="sticky top-16 z-30 rounded-lg border border-alert bg-white p-3 text-base font-medium text-alert shadow-md">
+          {error}
+        </p>
+      )}
 
-      <div role="tablist" aria-label="Days" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
-        {days.map((d, i) => {
-          const l = dayLabel(d.date);
-          const active = d.id === day.id;
-          return (
-            <button
-              key={d.id}
-              role="tab"
-              aria-selected={active}
-              onClick={() => { setActiveDayId(d.id); setActiveStopId(null); }}
-              className={`shrink-0 rounded-xl border px-3 py-2 text-left transition ${active ? "border-stone-900 bg-stone-900 text-white shadow" : "border-stone-200 bg-white text-stone-700 hover:border-stone-400"}`}
-            >
-              <div className={`text-[11px] font-medium uppercase tracking-wide ${active ? "text-stone-300" : "text-stone-500"}`}>Day {i + 1} · {l.weekday}</div>
-              <div className="text-sm font-semibold">{l.short}</div>
-              {d.city && <div className={`text-xs ${active ? "text-stone-300" : "text-stone-500"}`}>{d.city}</div>}
-            </button>
-          );
-        })}
-      </div>
+      <DayStrip days={days} activeId={day.id} todayDate={todayDate} onPick={(id) => { setActiveDayId(id); setActiveStopId(null); }} />
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <section role="tabpanel" className="order-2 space-y-4 lg:order-1">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <section id="day-panel" role="tabpanel" aria-label={`Day ${dayIndex + 1}`} className="space-y-4">
           <header>
-            <h2 className="text-lg font-semibold">
-              Day {dayIndex + 1}{day.title ? ` · ${day.title}` : ""}
+            <h2 className="text-xl font-semibold tracking-tight text-balance">
+              Day {dayIndex + 1}
+              {day.title ? ` · ${day.title}` : ""}
             </h2>
-            <p className="text-sm text-stone-500">{dayLabel(day.date).long}</p>
-            {day.notes && <p className="mt-1 text-sm text-stone-600">{day.notes}</p>}
+            <p className="text-base text-ink-soft">{dayLabel(day.date).long}</p>
+            {day.notes && <p className="mt-1 max-w-prose text-base text-ink-soft">{day.notes}</p>}
           </header>
 
-          <ol className="space-y-1">
+          <ol className="m-0 list-none p-0">
             {day.stops.map((stop, i) => (
-              <li key={stop.id}>
+              <li key={stop.id} data-next={stop.id === nextStopId ? "true" : undefined} className="scroll-mt-20">
                 {i > 0 && (
-                  <RouteBetween
+                  <LegRow
                     trip={trip}
-                    tripId={trip.id}
                     from={day.stops[i - 1]}
                     to={stop}
                     dayDate={day.date}
@@ -140,78 +207,225 @@ export function ItineraryView({ trip, days, places, members }: { trip: TripView;
                     onState={(s) => setRoutes((r) => ({ ...r, [pairKey(day.stops[i - 1].id, stop.id)]: s }))}
                   />
                 )}
-                <StopCard trip={trip} stop={stop} index={i} count={day.stops.length} members={members} run={run} active={activeStopId === stop.id} onSelect={() => setActiveStopId(stop.id)} />
+                <StopRow
+                  trip={trip}
+                  stop={stop}
+                  index={i}
+                  count={day.stops.length}
+                  members={members}
+                  run={run}
+                  selected={activeStopId === stop.id}
+                  next={nextStopId === stop.id}
+                  onSelect={() => setActiveStopId(stop.id)}
+                />
               </li>
             ))}
-            {day.stops.length === 0 && <li className="rounded-lg border border-dashed border-stone-300 p-4 text-sm text-stone-500">No stops yet for this day.</li>}
+            {day.stops.length === 0 && <li className="rounded-xl border border-dashed border-rule p-4 text-base text-ink-soft">No stops yet for this day. Add one below.</li>}
           </ol>
 
           <AddStop tripId={trip.id} dayId={day.id} places={places} run={run} />
         </section>
 
-        <div className="order-1 lg:order-2">
-          <div className="lg:sticky lg:top-4">
-            {mapStops.length > 0 ? (
-              <MapView stops={mapStops} routes={mapRoutes} activeStopId={activeStopId} />
-            ) : (
-              <div className="rounded-xl border border-dashed border-stone-300 p-6 text-sm text-stone-500">Add coordinates to this day&apos;s places to see them on the map.</div>
-            )}
+        {isDesktop && (
+          <div className="relative">
+            <div className="sticky top-20">{mapBlock}</div>
           </div>
-        </div>
+        )}
       </div>
 
-      <p className="text-xs text-stone-500">
-        Routes are timetable searches for the planned departure time (not live delays). Results are saved, and each fresh lookup uses one of the free plan&apos;s 500 monthly calls.
+      <p className="max-w-prose text-sm text-ink-soft">
+        Routes are timetable searches for the planned departure time, not live delays. Saved results are reused; each fresh lookup uses one of the free plan&apos;s 500 monthly calls.
       </p>
       <AddPlaceForm tripId={trip.id} days={days} run={run} />
+
+      {!isDesktop && (
+        <>
+          <div className="fixed inset-x-0 bottom-0 z-40 border-t border-rule bg-panel/95 px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm">
+            <button className={`${btnPrimary} w-full gap-2`} onClick={() => setMapOpen(true)} aria-haspopup="dialog">
+              <span aria-hidden="true" className="inline-block size-3 rounded-full bg-signal" />
+              Map · {mapStops.length} {mapStops.length === 1 ? "stop" : "stops"}
+            </button>
+          </div>
+          {mapOpen && (
+            <div className="fixed inset-0 z-50 flex items-end bg-ink/50" onClick={() => setMapOpen(false)}>
+              <div
+                role="dialog"
+                aria-label={`Map for day ${dayIndex + 1}`}
+                className="sheet-in w-full rounded-t-2xl bg-panel p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(15,27,42,0.2)]"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="mb-2 flex items-center justify-between">
+                  <h3 className="text-base font-semibold">Day {dayIndex + 1} map</h3>
+                  <button className={btn} onClick={() => setMapOpen(false)} autoFocus>
+                    Close
+                  </button>
+                </div>
+                {mapBlock}
+              </div>
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }
 
-// ----------------------------------------------------------------- stop card
-function StopCard({ trip, stop, index, count, members, run, active, onSelect }: { trip: TripView; stop: StopView; index: number; count: number; members: MemberView[]; run: (p: Promise<CallResult>) => Promise<boolean>; active: boolean; onSelect: () => void }) {
-  const [spendOpen, setSpendOpen] = useState(false);
-  const [coordsOpen, setCoordsOpen] = useState(false);
+// ------------------------------------------------------------------ day strip
+function DayStrip({ days, activeId, todayDate, onPick }: { days: DayView[]; activeId: string; todayDate: string | null; onPick: (id: string) => void }) {
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const activeIndex = days.findIndex((d) => d.id === activeId);
+
+  function onKeyDown(e: React.KeyboardEvent) {
+    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const next = (activeIndex + step + days.length) % days.length;
+    onPick(days[next].id);
+    refs.current[next]?.focus();
+  }
+
+  // Keep the active day in view in the scroller.
+  useEffect(() => {
+    refs.current[activeIndex]?.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
+  }, [activeIndex]);
+
+  return (
+    <div role="tablist" aria-label="Days" onKeyDown={onKeyDown} className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {days.map((d, i) => {
+        const l = dayLabel(d.date);
+        const active = d.id === activeId;
+        const today = d.date === todayDate;
+        return (
+          <button
+            key={d.id}
+            ref={(el) => { refs.current[i] = el; }}
+            role="tab"
+            id={`day-tab-${d.id}`}
+            aria-selected={active}
+            aria-controls="day-panel"
+            tabIndex={active ? 0 : -1}
+            onClick={() => onPick(d.id)}
+            className={`min-h-16 shrink-0 rounded-xl border-2 px-3 py-1.5 text-left ${active ? "border-ink bg-ink text-white" : "border-rule bg-panel text-ink hover:border-ink-soft"}`}
+          >
+            <span className="flex items-center gap-1.5 text-sm font-semibold">
+              Day {i + 1}
+              {today && <span className="rounded bg-signal px-1.5 text-xs font-bold text-ink">Today</span>}
+            </span>
+            <span className={`block text-sm ${active ? "text-white/85" : "text-ink-soft"}`}>
+              {l.weekday} {l.short}
+            </span>
+            {d.city && <span className={`block text-sm ${active ? "text-white/85" : "text-ink-soft"}`}>{d.city}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ stop row
+function StopRow({ trip, stop, index, count, members, run, selected, next, onSelect }: { trip: TripView; stop: StopView; index: number; count: number; members: MemberView[]; run: Run; selected: boolean; next: boolean; onSelect: () => void }) {
+  const [panel, setPanel] = useState<null | "spend" | "more" | "edit">(null);
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const time = toLocalHm(stop.plannedStart, trip.timezone);
   const base = `/api/trips/${trip.id}/stops/${stop.id}`;
   const canRoute = stop.place.lat !== null;
 
+  useEffect(() => {
+    if (!confirmRemove) return;
+    const t = setTimeout(() => setConfirmRemove(false), 4000);
+    return () => clearTimeout(t);
+  }, [confirmRemove]);
+
+  const flags = [stop.place.kind, stop.fixed ? "fixed" : null, stop.optional ? "optional" : null].filter(Boolean).join(" · ");
+
   return (
-    <div onClick={onSelect} className={`rounded-xl border bg-white p-3 shadow-sm transition ${active ? "border-rose-400 ring-2 ring-rose-100" : "border-stone-200 hover:border-stone-300"}`}>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex min-w-0 gap-3">
-          <span className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white ${active ? "bg-rose-700" : "bg-stone-900"}`}>{index + 1}</span>
-          <div className="min-w-0">
-          <div className="font-medium">
-            {time && <span className="mr-2 font-mono text-sm text-stone-500">{time}</span>}
-            {stop.place.name}
-          </div>
-          <div className="mt-1 flex flex-wrap gap-1 text-xs">
-            <span className={`rounded-full px-2 py-0.5 ${KIND_STYLE[stop.place.kind] ?? "bg-stone-100 text-stone-700"}`}>{stop.place.kind}</span>
-            {stop.fixed && <span className="rounded bg-amber-100 px-1.5 py-0.5">fixed</span>}
-            {stop.optional && <span className="rounded bg-sky-100 px-1.5 py-0.5">optional</span>}
-            {!canRoute && <span className="rounded bg-red-100 px-1.5 py-0.5">no coordinates</span>}
-            {canRoute && stop.place.coordsApprox && <span className="rounded bg-yellow-100 px-1.5 py-0.5">approx. location</span>}
-            {stop.spentBase > 0 && <span className="rounded bg-emerald-100 px-1.5 py-0.5">spent {formatMoney(stop.spentBase, trip.baseCurrency)}</span>}
-          </div>
-          {stop.note && <p className="mt-1 text-sm text-stone-600">{stop.note}</p>}
-          </div>
-        </div>
-        <div className="flex flex-wrap gap-1">
-          <button className={btn} disabled={index === 0} onClick={() => run(call("PATCH", base, { move: "up" }))} aria-label="Move up">↑</button>
-          <button className={btn} disabled={index === count - 1} onClick={() => run(call("PATCH", base, { move: "down" }))} aria-label="Move down">↓</button>
-          <button className={btn} onClick={() => setSpendOpen((v) => !v)}>Add spend</button>
-          <button className={btn} onClick={() => setCoordsOpen((v) => !v)}>Edit location/time</button>
-          <button className={btn} onClick={() => confirm(`Remove "${stop.place.name}" from this day?`) && run(call("DELETE", base))}>Remove</button>
-        </div>
+    <div className="grid grid-cols-[2.75rem_minmax(0,1fr)] gap-x-3">
+      <div className="relative flex justify-center">
+        <span aria-hidden="true" className="absolute inset-y-0 w-1.5 bg-rule" style={{ top: index === 0 ? "1.25rem" : 0, bottom: index === count - 1 ? "calc(100% - 1.25rem)" : 0 }} />
+        <button
+          type="button"
+          onClick={onSelect}
+          aria-label={`Stop ${index + 1}, ${stop.place.name}`}
+          aria-current={selected ? "true" : undefined}
+          className={`relative z-10 mt-1 flex size-11 shrink-0 items-center justify-center rounded-full border-[4px] text-base font-bold ${next ? "border-ink bg-signal text-ink" : selected ? "border-sign bg-sign text-white" : "border-ink bg-panel text-ink"}`}
+        >
+          {index + 1}
+        </button>
       </div>
-      {spendOpen && <SpendForm trip={trip} stop={stop} members={members} run={run} onDone={() => setSpendOpen(false)} />}
-      {coordsOpen && <EditStop trip={trip} stop={stop} run={run} onDone={() => setCoordsOpen(false)} />}
+
+      <div className={`my-1 min-w-0 rounded-xl p-3 ${next ? "bg-signal text-ink" : "bg-panel"} ${selected ? "ring-2 ring-sign" : "border border-rule"}`}>
+        <div className="flex items-baseline justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-lg font-semibold leading-snug">
+              {time && <span className="mr-2 tabular-nums">{time}</span>}
+              {stop.place.name}
+              {next && <span className="ml-2 rounded bg-ink px-1.5 py-0.5 align-middle text-xs font-bold text-signal">Next</span>}
+            </p>
+            {stop.place.nameJa && (
+              <p lang="ja" className={`text-base ${next ? "text-ink" : "text-ink-soft"}`}>
+                {stop.place.nameJa}
+              </p>
+            )}
+          </div>
+          {stop.spentBase > 0 && <p className="shrink-0 text-base font-semibold tabular-nums">{formatMoney(stop.spentBase, trip.baseCurrency)}</p>}
+        </div>
+
+        {stop.note && <p className={`mt-1 max-w-prose text-base ${next ? "text-ink" : "text-ink-soft"}`}>{stop.note}</p>}
+        <p className={`mt-1 text-sm capitalize ${next ? "text-ink" : "text-ink-soft"}`}>
+          {flags}
+          {canRoute && stop.place.coordsApprox && (
+            <span className={`ml-2 inline-flex items-center gap-1 normal-case font-semibold ${next ? "text-ink" : "text-alert"}`} title="The pin for this place is approximate">
+              <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.6">
+                <path d="M8 1.8 15 14H1L8 1.8Z" strokeLinejoin="round" />
+                <path d="M8 6.5v3.5M8 12v.1" strokeLinecap="round" />
+              </svg>
+              approx. pin
+            </span>
+          )}
+          {!canRoute && <span className="ml-2 normal-case font-semibold text-alert">no pin yet</span>}
+        </p>
+
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button className={btnPrimary} onClick={() => setPanel(panel === "spend" ? null : "spend")} aria-expanded={panel === "spend"}>
+            Add spend
+          </button>
+          <button className={btn} onClick={() => setPanel(panel === "more" || panel === "edit" ? null : "more")} aria-expanded={panel === "more" || panel === "edit"} aria-label={`More actions for ${stop.place.name}`}>
+            More
+          </button>
+        </div>
+
+        {panel === "more" && (
+          <div className="mt-2 flex flex-wrap gap-2 border-t border-rule pt-2">
+            <button className={btn} onClick={() => setPanel("edit")}>
+              Edit place
+            </button>
+            <button className={btn} disabled={index === 0} onClick={() => run(call("PATCH", base, { move: "up" }))}>
+              Move earlier
+            </button>
+            <button className={btn} disabled={index === count - 1} onClick={() => run(call("PATCH", base, { move: "down" }))}>
+              Move later
+            </button>
+            <button
+              className={`${btn} ${confirmRemove ? "border-alert text-alert" : ""}`}
+              onClick={() => {
+                if (!confirmRemove) return setConfirmRemove(true);
+                setConfirmRemove(false);
+                run(call("DELETE", base));
+              }}
+            >
+              {confirmRemove ? "Tap again to remove" : "Remove from day"}
+            </button>
+          </div>
+        )}
+        {panel === "spend" && <SpendForm trip={trip} stop={stop} members={members} run={run} onDone={() => setPanel(null)} />}
+        {panel === "edit" && <EditStop trip={trip} stop={stop} run={run} onDone={() => setPanel(null)} />}
+      </div>
     </div>
   );
 }
 
-function EditStop({ trip, stop, run, onDone }: { trip: TripView; stop: StopView; run: (p: Promise<CallResult>) => Promise<boolean>; onDone: () => void }) {
+function EditStop({ trip, stop, run, onDone }: { trip: TripView; stop: StopView; run: Run; onDone: () => void }) {
+  const [nameJa, setNameJa] = useState(stop.place.nameJa ?? "");
   const [lat, setLat] = useState(stop.place.lat?.toString() ?? "");
   const [lng, setLng] = useState(stop.place.lng?.toString() ?? "");
   const [time, setTime] = useState((stop.plannedStart && toLocalIso(stop.plannedStart, trip.timezone)?.slice(0, 16)) || "");
@@ -219,22 +433,47 @@ function EditStop({ trip, stop, run, onDone }: { trip: TripView; stop: StopView;
 
   async function save() {
     const coordsChanged = lat !== (stop.place.lat?.toString() ?? "") || lng !== (stop.place.lng?.toString() ?? "");
+    const jaChanged = nameJa.trim() !== (stop.place.nameJa ?? "");
+    const patch: Record<string, unknown> = {};
     if (coordsChanged) {
       const la = Number(lat), lo = Number(lng);
       if (!Number.isFinite(la) || !Number.isFinite(lo) || lat.trim() === "" || lng.trim() === "") return setMsg("Enter both latitude and longitude as numbers.");
-      if (!(await run(call("PATCH", `/api/trips/${trip.id}/places/${stop.place.id}`, { lat: la, lng: lo })))) return;
+      patch.lat = la;
+      patch.lng = lo;
     }
+    if (jaChanged) patch.nameJa = nameJa.trim() || null;
+    if (Object.keys(patch).length > 0 && !(await run(call("PATCH", `/api/trips/${trip.id}/places/${stop.place.id}`, patch)))) return;
     if (!(await run(call("PATCH", `/api/trips/${trip.id}/stops/${stop.id}`, { plannedStart: time || null })))) return;
     onDone();
   }
 
   return (
-    <div className="mt-3 flex flex-wrap items-end gap-2 border-t pt-3 text-sm">
-      <label>Latitude<br /><input className={input} value={lat} onChange={(e) => setLat(e.target.value)} inputMode="decimal" /></label>
-      <label>Longitude<br /><input className={input} value={lng} onChange={(e) => setLng(e.target.value)} inputMode="decimal" /></label>
-      <label>Planned time (local)<br /><input type="datetime-local" className={input} value={time} onChange={(e) => setTime(e.target.value)} /></label>
-      <button className={btn} onClick={save}>Save</button>
-      {msg && <span role="alert" className="text-red-600">{msg}</span>}
+    <div className="mt-2 grid gap-3 border-t border-rule pt-3 text-base sm:grid-cols-2">
+      <label className="sm:col-span-2">
+        Japanese name <span className="text-ink-soft">(shown under the English name)</span>
+        <input lang="ja" className={`${field} mt-1 w-full`} value={nameJa} onChange={(e) => setNameJa(e.target.value)} placeholder="例：長崎駅" />
+      </label>
+      <label>
+        Latitude
+        <input className={`${field} mt-1 w-full`} value={lat} onChange={(e) => setLat(e.target.value)} inputMode="decimal" />
+      </label>
+      <label>
+        Longitude
+        <input className={`${field} mt-1 w-full`} value={lng} onChange={(e) => setLng(e.target.value)} inputMode="decimal" />
+      </label>
+      <label className="sm:col-span-2">
+        Planned time (local)
+        <input type="datetime-local" className={`${field} mt-1 w-full`} value={time} onChange={(e) => setTime(e.target.value)} />
+      </label>
+      <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
+        <button className={btnPrimary} onClick={save}>
+          Save
+        </button>
+        <button className={btn} onClick={onDone}>
+          Cancel
+        </button>
+        {msg && <span role="alert" className="font-medium text-alert">{msg}</span>}
+      </div>
     </div>
   );
 }
@@ -242,7 +481,7 @@ function EditStop({ trip, stop, run, onDone }: { trip: TripView; stop: StopView;
 // ----------------------------------------------------------------- spending
 const CATS = ["food", "shopping", "activity", "transport", "other"] as const;
 
-function SpendForm({ trip, stop, members, run, onDone }: { trip: TripView; stop: StopView; members: MemberView[]; run: (p: Promise<CallResult>) => Promise<boolean>; onDone: () => void }) {
+function SpendForm({ trip, stop, members, run, onDone }: { trip: TripView; stop: StopView; members: MemberView[]; run: Run; onDone: () => void }) {
   const [category, setCategory] = useState<(typeof CATS)[number]>("food");
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
@@ -273,112 +512,268 @@ function SpendForm({ trip, stop, members, run, onDone }: { trip: TripView; stop:
   }
 
   return (
-    <form onSubmit={submit} className="mt-3 space-y-2 border-t pt-3 text-sm">
+    <form onSubmit={submit} className="mt-2 space-y-3 border-t border-rule pt-3 text-base">
       <div className="flex flex-wrap gap-2">
-        <select className={input} value={category} onChange={(e) => setCategory(e.target.value as (typeof CATS)[number])} aria-label="Category">
-          {CATS.map((c) => <option key={c}>{c}</option>)}
+        <input className={`${field} w-32`} placeholder="Amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Amount" autoFocus />
+        <input className={`${field} w-24 uppercase`} maxLength={3} value={currency} onChange={(e) => setCurrency(e.target.value)} aria-label="Currency" />
+        <select className={field} value={category} onChange={(e) => setCategory(e.target.value as (typeof CATS)[number])} aria-label="Category">
+          {CATS.map((c) => (
+            <option key={c}>{c}</option>
+          ))}
         </select>
-        <input className={input} placeholder="What was it? (optional)" value={description} onChange={(e) => setDescription(e.target.value)} />
-        <input className={`${input} w-28`} placeholder="Amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Amount" />
-        <input className={`${input} w-20 uppercase`} maxLength={3} value={currency} onChange={(e) => setCurrency(e.target.value)} aria-label="Currency" />
-        {needsRate && <input className={`${input} w-32`} placeholder={`1 ${currency.toUpperCase()} = ? ${trip.baseCurrency}`} inputMode="decimal" value={fxRate} onChange={(e) => setFxRate(e.target.value)} />}
+        <input className={`${field} min-w-0 flex-1 basis-48`} placeholder="What was it? (optional)" value={description} onChange={(e) => setDescription(e.target.value)} aria-label="Description" />
+        {needsRate && <input className={`${field} w-44`} placeholder={`1 ${currency.toUpperCase()} = ? ${trip.baseCurrency}`} inputMode="decimal" value={fxRate} onChange={(e) => setFxRate(e.target.value)} aria-label="Exchange rate" />}
       </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <label>Paid by <select className={input} value={paidBy} onChange={(e) => setPaidBy(e.target.value)}>{members.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select></label>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <label className="flex items-center gap-2">
+          Paid by
+          <select className={field} value={paidBy} onChange={(e) => setPaidBy(e.target.value)}>
+            {members.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </label>
         <span>Split equally between:</span>
         {members.map((m) => (
-          <label key={m.id} className="flex items-center gap-1">
-            <input type="checkbox" checked={among.includes(m.id)} onChange={(e) => setAmong(e.target.checked ? [...among, m.id] : among.filter((x) => x !== m.id))} />
+          <label key={m.id} className="flex min-h-11 items-center gap-2">
+            <input type="checkbox" className="size-5" checked={among.includes(m.id)} onChange={(e) => setAmong(e.target.checked ? [...among, m.id] : among.filter((x) => x !== m.id))} />
             {m.label}
           </label>
         ))}
-        <button className="rounded bg-stone-900 px-3 py-1 text-white">Save</button>
       </div>
-      {msg && <p role="alert" className="text-red-600">{msg}</p>}
+      <div className="flex items-center gap-3">
+        <button className={btnPrimary}>Save spend</button>
+        <button type="button" className={btn} onClick={onDone}>
+          Cancel
+        </button>
+        {msg && <span role="alert" className="font-medium text-alert">{msg}</span>}
+      </div>
     </form>
   );
 }
 
 // -------------------------------------------------------------------- routes
-function RouteBetween({ trip, tripId, from, to, dayDate, state: shared, onState }: { trip: TripView; tripId: string; from: StopView; to: StopView; dayDate: string; state?: RouteState; onState: (s: RouteState) => void }) {
+/** A vertical stack of coloured segments, one per leg, sized by minutes: the "line" between two stops. */
+function LegRail({ legs }: { legs: RouteLeg[] | null }) {
+  if (!legs || legs.length === 0) {
+    return <span className="block w-1.5 self-stretch" style={{ background: "repeating-linear-gradient(to bottom, var(--color-rule) 0 6px, transparent 6px 12px)" }} />;
+  }
+  return (
+    <span className="flex w-1.5 flex-col self-stretch" aria-hidden="true">
+      {legs.map((l, i) => {
+        const colour = colourFor(l.mode);
+        return (
+          <span
+            key={i}
+            className="block min-h-3"
+            style={{
+              flexGrow: Math.max(l.minutes ?? 1, 1),
+              background: l.mode === "walk" ? `repeating-linear-gradient(to bottom, ${colour} 0 5px, transparent 5px 10px)` : colour,
+            }}
+          />
+        );
+      })}
+    </span>
+  );
+}
+
+/** One line per leg: a swatch in the leg's colour (solid, or dotted for walking), the mode and minutes, then the Japanese line name. */
+function legSummary(r: RouteOption) {
+  return (
+    <span className="block space-y-1">
+      {r.legs.map((l, i) => (
+        <span key={i} className="flex items-start gap-2">
+          <span
+            aria-hidden="true"
+            className="mt-2 h-1.5 w-5 shrink-0 rounded-sm"
+            style={{ background: l.mode === "walk" ? `repeating-linear-gradient(to right, ${colourFor(l.mode)} 0 3px, transparent 3px 6px)` : colourFor(l.mode) }}
+          />
+          <span className="min-w-0">
+            {modeName(l.mode)}
+            {l.minutes ? ` ${l.minutes} min` : ""}
+            {l.lineName && l.mode !== "walk" && (
+              <span lang="ja" className="block break-keep">
+                {l.lineName}
+              </span>
+            )}
+          </span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function transfersText(n: number | null, legs: RouteLeg[]) {
+  if (!n || legs.every((l) => l.mode === "walk")) return null;
+  return `${n} ${n === 1 ? "transfer" : "transfers"}`;
+}
+
+function savedText(iso: string) {
+  const d = new Date(iso);
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) + ", " + d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+}
+
+function LegRow({ trip, from, to, dayDate, state: shared, onState }: { trip: TripView; from: StopView; to: StopView; dayDate: string; state?: RouteState; onState: (s: RouteState) => void }) {
   const [busy, setBusy] = useState<{ loading: boolean; error?: string }>({ loading: false });
-  const state = { loading: busy.loading, error: busy.error, result: shared?.result };
+  const [open, setOpen] = useState(false);
+  const [confirmRefresh, setConfirmRefresh] = useState(false);
   const missing = from.place.lat === null || to.place.lat === null;
+  const result = shared?.result;
+  const selected = result?.routes[shared?.selected ?? 0];
+
+  useEffect(() => {
+    if (!confirmRefresh) return;
+    const t = setTimeout(() => setConfirmRefresh(false), 4000);
+    return () => clearTimeout(t);
+  }, [confirmRefresh]);
 
   async function lookup(refresh: boolean) {
     setBusy({ loading: true });
     const startTime = from.plannedStart ?? `${dayDate}T09:00:00+09:00`;
-    const r = await call<RouteResult>("POST", `/api/trips/${tripId}/route`, { fromPlaceId: from.place.id, toPlaceId: to.place.id, startTime, refresh });
-    if (!r.ok) setBusy({ loading: false, error: r.data.error ?? `Failed (${r.status})` });
+    const r = await call<RouteResult>("POST", `/api/trips/${trip.id}/route`, { fromPlaceId: from.place.id, toPlaceId: to.place.id, startTime, refresh });
+    if (!r.ok) setBusy({ loading: false, error: r.data.error ?? `Couldn't get a route (${r.status}). Try again in a moment.` });
     else {
       setBusy({ loading: false });
-      onState({ result: r.data as unknown as RouteResult, selected: 0 });
+      const res = r.data as unknown as RouteResult;
+      onState({ result: res, selected: defaultRouteIndex(res.routes) });
     }
   }
 
   return (
-    <div className="my-1 ml-3 border-l-2 border-dashed border-stone-300 py-1 pl-4 text-sm">
-      <div className="flex flex-wrap items-center gap-2 text-stone-600">
-        <span>↓ travel to {to.place.name}</span>
-        <button className={btn} disabled={missing || state.loading} onClick={() => lookup(false)} title={missing ? "Add coordinates to both places first" : undefined}>
-          {state.loading ? "Checking…" : state.result ? "Reload saved" : "Check route"}
-        </button>
-        {state.result && (
-          <button
-            className={btn}
-            disabled={state.loading || state.result.quota.blocked}
-            onClick={() => confirm(`Fetch fresh results? This uses 1 of the ${state.result!.quota.limit} monthly calls (${state.result!.quota.used} used).`) && lookup(true)}
-          >
-            Refresh (uses 1 call)
-          </button>
-        )}
-        {missing && <span className="text-xs text-red-600">needs coordinates</span>}
+    <div className="grid grid-cols-[2.75rem_minmax(0,1fr)] gap-x-3">
+      <div className="flex justify-center" aria-hidden="true">
+        <LegRail legs={selected?.legs ?? null} />
       </div>
-      {state.error && <p role="alert" className="mt-1 text-red-600">{state.error}</p>}
-      {state.result && (
-        <div className="mt-2 space-y-2">
-          <p className="text-xs text-stone-500">
-            {state.result.mock ? "Sample data (mock mode). " : ""}
-            {state.result.cached ? "Saved result" : "Fresh result"} · fetched {new Date(state.result.fetchedAt).toLocaleString()} · {state.result.quota.used}/{state.result.quota.limit} calls used this month
-          </p>
-          {state.result.routes.length === 0 && <p>No route found.</p>}
-          {state.result.routes.map((r, i) => (
-            <button
-              type="button"
-              key={i}
-              onClick={() => shared && onState({ ...shared, selected: i })}
-              aria-pressed={shared?.selected === i}
-              className={`block w-full rounded-lg border p-2 text-left ${shared?.selected === i ? "border-stone-900 bg-white shadow-sm" : "border-stone-200 bg-stone-50 hover:border-stone-400"}`}
-            >
-              <div className="font-medium">
-                {r.departs?.slice(11, 16)} → {r.arrives?.slice(11, 16)} · {r.minutes} min · {r.transfers} transfers
-                {r.fareYen !== null && <> · ¥{r.fareYen.toLocaleString()}{trip.fx ? ` (≈ ${formatMoney(r.fareYen * trip.fx.rate, trip.baseCurrency)})` : ""}</>}
-              </div>
-              <div className="text-xs text-stone-600">{r.legs.map((l) => `${l.mode.replace(/_/g, " ")}${l.lineName && l.mode !== "walk" ? ` (${l.lineName})` : ""}${l.minutes ? ` ${l.minutes}m` : ""}`).join(" → ")}</div>
+      <div className="min-w-0 py-2 text-base">
+        {!result && (
+          <div className="flex flex-wrap items-center gap-3">
+            <button className={btn} disabled={missing || busy.loading} onClick={() => lookup(false)}>
+              {busy.loading ? "Finding route…" : `Show route to ${to.place.name}`}
             </button>
-          ))}
-        </div>
-      )}
+            {missing && <span className="text-sm font-medium text-alert">Add a pin to both places first.</span>}
+          </div>
+        )}
+        {busy.error && (
+          <p role="alert" className="mt-1 font-medium text-alert">
+            {busy.error}
+          </p>
+        )}
+        {result && result.routes.length === 0 && <p className="text-ink-soft">No route found for this time.</p>}
+        {result && selected && (
+          <div>
+            <button type="button" className="block min-h-11 w-full text-left" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+              <span className="block text-base font-semibold tabular-nums">
+                {selected.departs?.slice(11, 16)} → {selected.arrives?.slice(11, 16)} · {selected.minutes} min
+                {selected.fareYen !== null && <span className="whitespace-nowrap"> · ¥{selected.fareYen.toLocaleString()}</span>}
+              </span>
+              {to.plannedStart && selected.arrives && new Date(selected.arrives).getTime() > new Date(to.plannedStart).getTime() && (
+                <span className="block text-sm font-semibold text-alert">
+                  Arrives after the planned {new Date(to.plannedStart).toLocaleTimeString("en-GB", { timeZone: trip.timezone, hour: "2-digit", minute: "2-digit" })}
+                </span>
+              )}
+              <span className="mt-1 block text-base text-ink-soft">{legSummary(selected)}</span>
+              <span className="mt-1 block text-sm text-ink-soft">
+                {result.mock ? "Sample data" : `${result.cached ? "Saved" : "Fetched"} ${savedText(result.fetchedAt)}`} · timetable
+                <br />
+                {[transfersText(selected.transfers, selected.legs), selected.fareYen !== null && trip.fx ? `≈ ${formatMoney(selected.fareYen * trip.fx.rate, trip.baseCurrency)}` : null].filter(Boolean).join(" · ")}
+                {result.routes.length > 1 && <span className="font-semibold text-sign"> {open ? "Hide" : `${result.routes.length} options`}</span>}
+                {result.routes.length === 1 && <span className="font-semibold text-sign"> {open ? "Hide details" : "Details"}</span>}
+              </span>
+            </button>
+
+            {open && (
+              <div className="mt-3 space-y-2 border-t border-rule pt-3">
+                {result.routes.length > 1 && <p className="text-sm text-ink-soft">Choose an option to draw it on the map and timeline.</p>}
+                {result.routes.map((r, i) => (
+                  <button
+                    type="button"
+                    key={i}
+                    onClick={() => shared && onState({ ...shared, selected: i })}
+                    aria-pressed={shared?.selected === i}
+                    className={`block min-h-11 w-full rounded-lg border-2 p-2 text-left ${shared?.selected === i ? "border-ink bg-ground" : "border-rule bg-panel hover:border-ink-soft"}`}
+                  >
+                    <span className="block font-semibold tabular-nums">
+                      {r.departs?.slice(11, 16)} → {r.arrives?.slice(11, 16)} · {r.minutes} min
+                      {r.fareYen !== null && <> · ¥{r.fareYen.toLocaleString()}</>}
+                    </span>
+                    {r.legs.length > 0 && (
+                      <span className="my-1 flex h-2 w-full gap-px overflow-hidden rounded" aria-hidden="true">
+                        {r.legs.map((l, k) => (
+                          <span key={k} style={{ flexGrow: Math.max(l.minutes ?? 1, 1), background: colourFor(l.mode), opacity: l.mode === "walk" ? 0.55 : 1 }} />
+                        ))}
+                      </span>
+                    )}
+                    <span className="block text-sm text-ink-soft">{legSummary(r)}</span>
+                  </button>
+                ))}
+                <p className="text-sm text-ink-soft">
+                  {result.mock ? "Sample data. " : ""}
+                  {result.cached ? "Saved" : "Fetched"} {savedText(result.fetchedAt)} · timetable, not live · {result.quota.used}/{result.quota.limit} lookups used this month
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button className={btn} onClick={() => lookup(false)} disabled={busy.loading}>
+                    Reload saved
+                  </button>
+                  <button
+                    className={`${btn} ${confirmRefresh ? "border-alert text-alert" : ""}`}
+                    disabled={busy.loading || result.quota.blocked}
+                    onClick={() => {
+                      if (!confirmRefresh) return setConfirmRefresh(true);
+                      setConfirmRefresh(false);
+                      lookup(true);
+                    }}
+                  >
+                    {confirmRefresh ? "Tap again: uses 1 lookup" : "Update (uses 1 lookup)"}
+                  </button>
+                </div>
+                <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink-soft" aria-label="Colour key">
+                  {MODE_LEGEND.map((l) => (
+                    <li key={l.label} className="inline-flex items-center gap-1.5">
+                      <span className="inline-block h-1.5 w-5 rounded" style={{ background: l.colour }} />
+                      {l.label}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
 
 // ----------------------------------------------------------------- add things
-function AddStop({ tripId, dayId, places, run }: { tripId: string; dayId: string; places: PlaceView[]; run: (p: Promise<CallResult>) => Promise<boolean> }) {
+function AddStop({ tripId, dayId, places, run }: { tripId: string; dayId: string; places: PlaceView[]; run: Run }) {
   const [placeId, setPlaceId] = useState("");
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-      <select className={input} value={placeId} onChange={(e) => setPlaceId(e.target.value)} aria-label="Add an existing place to this day">
+    <div className="flex flex-wrap items-center gap-2 text-base">
+      <select className={`${field} min-w-0 flex-1 basis-56`} value={placeId} onChange={(e) => setPlaceId(e.target.value)} aria-label="Add an existing place to this day">
         <option value="">Add an existing place to this day…</option>
-        {places.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        {places.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.name}
+          </option>
+        ))}
       </select>
-      <button className={btn} disabled={!placeId} onClick={async () => { if (await run(call("POST", `/api/trips/${tripId}/stops`, { dayId, placeId }))) setPlaceId(""); }}>Add</button>
+      <button
+        className={btn}
+        disabled={!placeId}
+        onClick={async () => {
+          if (await run(call("POST", `/api/trips/${tripId}/stops`, { dayId, placeId }))) setPlaceId("");
+        }}
+      >
+        Add stop
+      </button>
     </div>
   );
 }
 
-function AddPlaceForm({ tripId, days, run }: { tripId: string; days: DayView[]; run: (p: Promise<CallResult>) => Promise<boolean> }) {
+function AddPlaceForm({ tripId, days, run }: { tripId: string; days: DayView[]; run: Run }) {
   const [name, setName] = useState("");
+  const [nameJa, setNameJa] = useState("");
   const [lat, setLat] = useState("");
   const [lng, setLng] = useState("");
   const [dayId, setDayId] = useState("");
@@ -391,27 +786,53 @@ function AddPlaceForm({ tripId, days, run }: { tripId: string; days: DayView[]; 
     if (!name.trim()) return setMsg("Give the place a name.");
     if ((la === null) !== (lo === null) || [la, lo].some((v) => v !== null && !Number.isFinite(v))) return setMsg("Enter both latitude and longitude as numbers (e.g. 33.5902 and 130.4207), or leave both empty.");
     setMsg(null);
-    if (await run(call("POST", `/api/trips/${tripId}/places`, { name: name.trim(), lat: la, lng: lo, dayId: dayId || undefined }))) {
-      setName(""); setLat(""); setLng("");
+    if (await run(call("POST", `/api/trips/${tripId}/places`, { name: name.trim(), nameJa: nameJa.trim() || null, lat: la, lng: lo, dayId: dayId || undefined }))) {
+      setName("");
+      setNameJa("");
+      setLat("");
+      setLng("");
     }
   }
 
   return (
-    <form onSubmit={submit} className="rounded-xl border border-dashed border-stone-300 bg-white p-4 text-sm">
-      <h2 className="mb-2 font-medium">Add a new place of interest</h2>
-      <div className="flex flex-wrap items-end gap-2">
-        <label>Name<br /><input className={input} value={name} onChange={(e) => setName(e.target.value)} /></label>
-        <label>Latitude<br /><input className={`${input} w-32`} value={lat} onChange={(e) => setLat(e.target.value)} inputMode="decimal" placeholder="33.5902" /></label>
-        <label>Longitude<br /><input className={`${input} w-32`} value={lng} onChange={(e) => setLng(e.target.value)} inputMode="decimal" placeholder="130.4207" /></label>
-        <label>Add to day<br />
-          <select className={input} value={dayId} onChange={(e) => setDayId(e.target.value)}>
+    <form onSubmit={submit} className="rounded-xl border border-dashed border-rule bg-panel p-4 text-base">
+      <h2 className="mb-3 text-lg font-semibold">Add a new place</h2>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label>
+          Name
+          <input className={`${field} mt-1 w-full`} value={name} onChange={(e) => setName(e.target.value)} />
+        </label>
+        <label>
+          Japanese name <span className="text-ink-soft">(optional)</span>
+          <input lang="ja" className={`${field} mt-1 w-full`} value={nameJa} onChange={(e) => setNameJa(e.target.value)} />
+        </label>
+        <label>
+          Latitude
+          <input className={`${field} mt-1 w-full`} value={lat} onChange={(e) => setLat(e.target.value)} inputMode="decimal" placeholder="33.5902" />
+        </label>
+        <label>
+          Longitude
+          <input className={`${field} mt-1 w-full`} value={lng} onChange={(e) => setLng(e.target.value)} inputMode="decimal" placeholder="130.4207" />
+        </label>
+        <label className="sm:col-span-2">
+          Add to day
+          <select className={`${field} mt-1 w-full`} value={dayId} onChange={(e) => setDayId(e.target.value)}>
             <option value="">(just save the place)</option>
-            {days.map((d) => <option key={d.id} value={d.id}>{d.date}</option>)}
+            {days.map((d, i) => {
+              const l = dayLabel(d.date);
+              return (
+                <option key={d.id} value={d.id}>
+                  Day {i + 1} · {l.weekday} {l.short}
+                </option>
+              );
+            })}
           </select>
         </label>
-        <button className="rounded bg-stone-900 px-3 py-1.5 text-white">Add place</button>
       </div>
-      {msg && <p role="alert" className="mt-2 text-red-600">{msg}</p>}
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <button className={btnPrimary}>Add place</button>
+        {msg && <p role="alert" className="font-medium text-alert">{msg}</p>}
+      </div>
     </form>
   );
 }

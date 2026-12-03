@@ -5,6 +5,7 @@ export type MemberView = { id: string; label: string; linked: boolean; isMe: boo
 export type PlaceView = {
   id: string;
   name: string;
+  nameJa: string | null;
   kind: string;
   lat: number | null;
   lng: number | null;

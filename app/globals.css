@@ -1,10 +1,81 @@
 @import "tailwindcss";
 
+/* Station Signage: cool white ground, deep signage ink, signage blue, signal yellow for "next". */
 @theme inline {
-  --font-sans: var(--font-geist-sans);
+  --font-sans: var(--font-geist-sans), "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Yu Gothic", Meiryo, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono);
+
+  --color-ground: #f4f7f9;
+  --color-panel: #ffffff;
+  --color-ink: #0f1b2a;
+  --color-ink-soft: #3a4a5c;
+  --color-rule: #c9d3dc;
+  --color-sign: #0a5a9c;
+  --color-sign-deep: #08457a;
+  --color-signal: #f5c400;
+  --color-alert: #b3261e;
+
+  --color-walk: #78716c;
+  --color-train: #2563eb;
+  --color-express: #dc2626;
+  --color-bus: #16a34a;
+}
+
+html {
+  background: var(--color-ground);
+  color-scheme: light;
 }
 
 body {
-  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.45;
+  color: var(--color-ink);
+  background: var(--color-ground);
+  font-variant-numeric: tabular-nums;
+}
+
+:lang(ja) {
+  font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Yu Gothic", Meiryo, "Noto Sans JP", system-ui, sans-serif;
+  letter-spacing: 0.02em;
+}
+
+::selection {
+  background: var(--color-signal);
+  color: var(--color-ink);
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-sign);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+input,
+select,
+textarea {
+  caret-color: var(--color-sign);
+  accent-color: var(--color-sign);
+}
+
+/* A slim, themed scrollbar for the day strip and sheets. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-rule) transparent;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sheet-in {
+    animation: sheet-in 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  @keyframes sheet-in {
+    from {
+      transform: translateY(24px);
+      opacity: 0.6;
+    }
+    to {
+      transform: translateY(0);
+      opacity: 1;
+    }
+  }
 }

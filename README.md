@@ -14,6 +14,7 @@ Plan a trip from a JSON itinerary, look up transit routes with NAVITIME, record 
 4. **Environment variables:** copy `.env.example` to `.env.local` and fill in:
    - `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (Project Settings > API).
    - `RAPIDAPI_KEY` and `RAPIDAPI_HOST` (see below). Keep these server-side: never prefix them with `NEXT_PUBLIC_`.
+   - `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` (Google Cloud, Maps JavaScript API; restrict it to your domains).
    - `NAVITIME_MOCK=true` returns a sample route without calling the API (no quota used). Set it to `false` for real lookups.
 5. **Run:** `npm install`, then `npm run dev`, then open http://localhost:3000.
 6. **Deploy:** import the GitHub repo in Vercel and add the same environment variables in Project > Settings > Environment Variables. `NEXT_PUBLIC_*` values are baked in at build time, so redeploy after changing them. Itinerary files are uploaded by a signed-in user in the browser; none is bundled or served publicly.
@@ -55,6 +56,6 @@ npm run build
 ## Known limits
 
 - Transactions can be deleted and re-added but not edited in place.
-- There is no address search or map; places need coordinates.
+- There is no address search; places need coordinates. The map is Google Maps and needs `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`.
 - Members are invited by linking an existing account's email (no email invitations are sent).
 - The database policies were exercised against an in-process Postgres with a stand-in for Supabase Auth, not a live Supabase project.

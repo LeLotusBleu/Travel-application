@@ -6,6 +6,7 @@ export const runtime = "nodejs";
 
 const patchSchema = z.object({
   name: z.string().trim().min(1).max(200).optional(),
+  nameJa: z.string().trim().max(200).nullable().optional(),
   lat: z.number().min(-90).max(90).nullable().optional(),
   lng: z.number().min(-180).max(180).nullable().optional(),
   notes: z.string().trim().max(1000).nullable().optional(),
@@ -25,6 +26,7 @@ export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/trips/
 
   const update: Record<string, unknown> = {};
   if (b.name !== undefined) update.name = b.name;
+  if (b.nameJa !== undefined) update.name_ja = b.nameJa || null;
   if (b.notes !== undefined) update.notes = b.notes;
   if (b.lat !== undefined) {
     update.lat = b.lat;

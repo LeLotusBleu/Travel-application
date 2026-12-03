@@ -6,6 +6,7 @@ export const runtime = "nodejs";
 
 const bodySchema = z.object({
   name: z.string().trim().min(1).max(200),
+  nameJa: z.string().trim().max(200).nullable().optional(),
   lat: z.number().min(-90).max(90).nullable(),
   lng: z.number().min(-180).max(180).nullable(),
   kind: z.enum(["site", "restaurant", "hotel", "hub"]).default("site"),
@@ -38,6 +39,7 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/trips/[
       trip_id: tripId,
       kind: b.kind,
       name: b.name,
+      name_ja: b.nameJa || null,
       category: b.category ?? null,
       address: b.address ?? null,
       lat: b.lat,

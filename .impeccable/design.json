@@ -1,0 +1,139 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-03T00:00:00.000Z",
+  "title": "Design System: Trip Planner",
+  "extensions": {
+    "colorMeta": {
+      "ground": { "role": "neutral", "displayName": "Cool Ground", "canonical": "#f4f7f9", "tonalRamp": ["#0e1317", "#1f2a33", "#34434f", "#566672", "#8797a3", "#b4c1ca", "#dbe4ea", "#f4f7f9"] },
+      "panel": { "role": "neutral", "displayName": "Panel White", "canonical": "#ffffff", "tonalRamp": ["#1a1a1a", "#383838", "#595959", "#808080", "#a8a8a8", "#cfcfcf", "#ebebeb", "#ffffff"] },
+      "ink": { "role": "neutral", "displayName": "Signage Ink", "canonical": "#0f1b2a", "tonalRamp": ["#0f1b2a", "#1d2c3f", "#2f4259", "#475d78", "#68809b", "#91a4ba", "#bfcbd9", "#e6ebf1"] },
+      "ink-soft": { "role": "neutral", "displayName": "Soft Ink", "canonical": "#3a4a5c", "tonalRamp": ["#1b2430", "#2a3644", "#3a4a5c", "#566879", "#7a8b9b", "#a3b0bc", "#ccd4db", "#eaeef1"] },
+      "rule": { "role": "neutral", "displayName": "Rule Grey", "canonical": "#c9d3dc", "tonalRamp": ["#4a5560", "#66727e", "#838f9a", "#a0abb5", "#b7c1ca", "#c9d3dc", "#dde4ea", "#f0f3f6"] },
+      "sign": { "role": "primary", "displayName": "Signage Blue", "canonical": "#0a5a9c", "tonalRamp": ["#06355d", "#08457a", "#0a5a9c", "#2b78b6", "#5a97c9", "#8fb6da", "#c0d6ea", "#e6eff7"] },
+      "sign-deep": { "role": "primary", "displayName": "Deep Signage Blue", "canonical": "#08457a", "tonalRamp": ["#042a4b", "#06375f", "#08457a", "#216297", "#4d85b3", "#85aed0", "#bad0e4", "#e4edf5"] },
+      "signal": { "role": "secondary", "displayName": "Signal Yellow", "canonical": "#f5c400", "tonalRamp": ["#5c4a00", "#8a6e00", "#b89300", "#f5c400", "#f8d340", "#fbe070", "#fdefa8", "#fef9dc"] },
+      "alert": { "role": "tertiary", "displayName": "Alert Red", "canonical": "#b3261e", "tonalRamp": ["#5c120e", "#82191a", "#b3261e", "#cc4a42", "#dd7a73", "#ebaaa5", "#f5d0cd", "#fbeceb"] },
+      "mode-walk": { "role": "neutral", "displayName": "Walk Grey", "canonical": "#78716c", "tonalRamp": ["#2c2926", "#44403c", "#57534e", "#78716c", "#a8a29e", "#d6d3d1", "#e7e5e4", "#f5f5f4"] },
+      "mode-train": { "role": "secondary", "displayName": "Train Blue", "canonical": "#2563eb", "tonalRamp": ["#172554", "#1e3a8a", "#1d4ed8", "#2563eb", "#60a5fa", "#93c5fd", "#bfdbfe", "#eff6ff"] },
+      "mode-express": { "role": "secondary", "displayName": "Express Red", "canonical": "#dc2626", "tonalRamp": ["#450a0a", "#7f1d1d", "#b91c1c", "#dc2626", "#f87171", "#fca5a5", "#fecaca", "#fef2f2"] },
+      "mode-bus": { "role": "secondary", "displayName": "Bus Green", "canonical": "#16a34a", "tonalRamp": ["#052e16", "#14532d", "#15803d", "#16a34a", "#4ade80", "#86efac", "#bbf7d0", "#f0fdf4"] }
+    },
+    "typographyMeta": {
+      "title": { "displayName": "Title", "purpose": "Day heading." },
+      "stop-name": { "displayName": "Stop name", "purpose": "Time and English place name; header wordmark." },
+      "body": { "displayName": "Body", "purpose": "Notes, route summary, form text; tabular numerals." },
+      "label": { "displayName": "Label", "purpose": "Buttons, day tabs, secondary lines." },
+      "japanese": { "displayName": "Japanese", "purpose": "Any lang=ja text: Japanese place and line names, own line under English." }
+    },
+    "shadows": [
+      { "name": "error-toast", "value": "0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -2px rgba(0,0,0,0.1)", "purpose": "Sticky error banner only." },
+      { "name": "map-sheet", "value": "0 -8px 24px rgba(15,27,42,0.2)", "purpose": "Mobile map bottom sheet." }
+    ],
+    "motion": [
+      { "name": "sheet-in", "value": "220ms cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "Map sheet rises 24px and fades in; disabled under prefers-reduced-motion." }
+    ],
+    "breakpoints": [
+      { "name": "desktop", "value": "1024px" },
+      { "name": "sm", "value": "640px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one primary action per stop (Add spend), Save, and the mobile Map bar.",
+      "html": "<button class=\"ds-btn-primary\">Add spend</button>",
+      "css": ".ds-btn-primary { display:inline-flex; align-items:center; justify-content:center; min-height:44px; padding:0 16px; border:0; border-radius:8px; background:var(--color-ink,#0f1b2a); color:#fff; font:600 14px/1.45 inherit; cursor:pointer; } .ds-btn-primary:hover { background:var(--color-sign-deep,#08457a); } .ds-btn-primary:focus-visible { outline:3px solid var(--color-sign,#0a5a9c); outline-offset:2px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Quiet outlined action: More, Cancel, Reload saved.",
+      "html": "<button class=\"ds-btn-secondary\">More</button>",
+      "css": ".ds-btn-secondary { display:inline-flex; align-items:center; justify-content:center; min-height:44px; padding:8px 12px; border:1px solid var(--color-rule,#c9d3dc); border-radius:8px; background:#fff; color:var(--color-ink,#0f1b2a); font:600 14px/1.45 inherit; cursor:pointer; } .ds-btn-secondary:hover { border-color:var(--color-ink-soft,#3a4a5c); } .ds-btn-secondary:focus-visible { outline:3px solid var(--color-sign,#0a5a9c); outline-offset:2px; }"
+    },
+    {
+      "name": "Field",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "Text input and select.",
+      "html": "<input class=\"ds-field\" placeholder=\"Amount\" />",
+      "css": ".ds-field { min-height:44px; padding:0 12px; border:1px solid var(--color-rule,#c9d3dc); border-radius:8px; background:#fff; color:var(--color-ink,#0f1b2a); font:400 16px/1.45 inherit; caret-color:var(--color-sign,#0a5a9c); } .ds-field::placeholder { color:rgba(58,74,92,0.7); } .ds-field:focus-visible { outline:3px solid var(--color-sign,#0a5a9c); outline-offset:2px; }"
+    },
+    {
+      "name": "Day Tab",
+      "kind": "nav",
+      "refersTo": "day-tab",
+      "description": "Day strip tab; active is ink, today carries a yellow badge.",
+      "html": "<div style=\"display:flex;gap:8px\"><button class=\"ds-day-tab ds-day-tab-active\"><span class=\"ds-day-line\">Day 3 <span class=\"ds-today\">Today</span></span><span class=\"ds-day-sub\">Wed 3 Mar</span><span class=\"ds-day-sub\">Nagasaki</span></button><button class=\"ds-day-tab\"><span class=\"ds-day-line\">Day 4</span><span class=\"ds-day-sub\">Thu 4 Mar</span></button></div>",
+      "css": ".ds-day-tab { min-height:64px; padding:6px 12px; border:2px solid var(--color-rule,#c9d3dc); border-radius:12px; background:#fff; color:var(--color-ink,#0f1b2a); text-align:left; font:inherit; cursor:pointer; } .ds-day-tab:hover { border-color:var(--color-ink-soft,#3a4a5c); } .ds-day-tab-active { border-color:var(--color-ink,#0f1b2a); background:var(--color-ink,#0f1b2a); color:#fff; } .ds-day-line { display:flex; align-items:center; gap:6px; font:600 14px/1.45 inherit; } .ds-day-sub { display:block; font-size:14px; color:var(--color-ink-soft,#3a4a5c); } .ds-day-tab-active .ds-day-sub { color:rgba(255,255,255,0.85); } .ds-today { padding:0 6px; border-radius:4px; background:var(--color-signal,#f5c400); color:var(--color-ink,#0f1b2a); font:700 12px/1.45 inherit; }"
+    },
+    {
+      "name": "Stop Row (roundel + card)",
+      "kind": "card",
+      "refersTo": "stop-card",
+      "description": "Numbered roundel on the rail beside a stop card; the Next stop is a signal-yellow panel.",
+      "html": "<div class=\"ds-stop\"><div class=\"ds-rail\"><span class=\"ds-roundel\">1</span></div><div class=\"ds-card\"><p class=\"ds-name\"><span>09:30</span> Nagasaki Station</p><p class=\"ds-ja\" lang=\"ja\">長崎駅</p><button class=\"ds-pbtn\">Add spend</button></div></div><div class=\"ds-stop\"><div class=\"ds-rail\"><span class=\"ds-roundel ds-roundel-next\">2</span></div><div class=\"ds-card ds-card-next\"><p class=\"ds-name\"><span>11:00</span> Glover Garden <span class=\"ds-next\">Next</span></p><p class=\"ds-ja\" lang=\"ja\">グラバー園</p><button class=\"ds-pbtn\">Add spend</button></div></div>",
+      "css": ".ds-stop { display:grid; grid-template-columns:44px minmax(0,1fr); column-gap:12px; } .ds-rail { position:relative; display:flex; justify-content:center; } .ds-rail::before { content:''; position:absolute; inset:0 auto 0 50%; width:6px; margin-left:-3px; background:var(--color-rule,#c9d3dc); } .ds-roundel { position:relative; z-index:1; margin-top:4px; display:flex; align-items:center; justify-content:center; width:44px; height:44px; box-sizing:border-box; border:4px solid var(--color-ink,#0f1b2a); border-radius:9999px; background:#fff; color:var(--color-ink,#0f1b2a); font:700 16px/1 inherit; } .ds-roundel-next { background:var(--color-signal,#f5c400); } .ds-card { margin:4px 0; padding:12px; border:1px solid var(--color-rule,#c9d3dc); border-radius:12px; background:#fff; color:var(--color-ink,#0f1b2a); } .ds-card-next { border-color:transparent; background:var(--color-signal,#f5c400); } .ds-name { margin:0; font:600 18px/1.375 inherit; font-variant-numeric:tabular-nums; } .ds-ja { margin:0; font-size:16px; color:var(--color-ink-soft,#3a4a5c); } .ds-card-next .ds-ja { color:var(--color-ink,#0f1b2a); } .ds-next { margin-left:8px; padding:2px 6px; border-radius:4px; background:var(--color-ink,#0f1b2a); color:var(--color-signal,#f5c400); font:700 12px/1.45 inherit; vertical-align:middle; } .ds-pbtn { margin-top:8px; min-height:44px; padding:0 16px; border:0; border-radius:8px; background:var(--color-ink,#0f1b2a); color:#fff; font:600 14px/1.45 inherit; }"
+    },
+    {
+      "name": "Leg Summary",
+      "kind": "custom",
+      "refersTo": "mode-train",
+      "description": "Route between stops: coloured rail segments and one ground-level line per leg with a mode swatch (dotted for walking) and the Japanese line name on its own line.",
+      "html": "<div class=\"ds-leg\"><div class=\"ds-legrail\"><span class=\"ds-seg ds-walk\" style=\"flex-grow:4\"></span><span class=\"ds-seg ds-train\" style=\"flex-grow:12\"></span><span class=\"ds-seg ds-express\" style=\"flex-grow:20\"></span></div><div class=\"ds-legtext\"><p class=\"ds-head\">09:42 → 10:30 · 48 min · ¥1,240</p><p class=\"ds-line\"><span class=\"ds-sw ds-sw-walk\"></span><span>Walk 4 min</span></p><p class=\"ds-line\"><span class=\"ds-sw ds-sw-train\"></span><span>Train 12 min<span class=\"ds-jaline\" lang=\"ja\">長崎電気軌道</span></span></p><p class=\"ds-line\"><span class=\"ds-sw ds-sw-express\"></span><span>Limited express 20 min<span class=\"ds-jaline\" lang=\"ja\">特急かもめ</span></span></p><p class=\"ds-meta\">Saved 3 Dec, 09:10 · timetable</p></div></div>",
+      "css": ".ds-leg { display:grid; grid-template-columns:44px minmax(0,1fr); column-gap:12px; color:var(--color-ink,#0f1b2a); } .ds-legrail { display:flex; flex-direction:column; width:6px; margin:0 auto; } .ds-seg { display:block; min-height:12px; } .ds-walk { background:repeating-linear-gradient(to bottom,#78716c 0 5px,transparent 5px 10px); } .ds-train { background:#2563eb; } .ds-express { background:#dc2626; } .ds-legtext { padding:8px 0; font-size:16px; } .ds-head { margin:0; font-weight:600; font-variant-numeric:tabular-nums; } .ds-line { display:flex; align-items:flex-start; gap:8px; margin:4px 0 0; color:var(--color-ink-soft,#3a4a5c); } .ds-sw { flex:none; width:20px; height:6px; margin-top:8px; border-radius:2px; } .ds-sw-walk { background:repeating-linear-gradient(to right,#78716c 0 3px,transparent 3px 6px); } .ds-sw-train { background:#2563eb; } .ds-sw-express { background:#dc2626; } .ds-jaline { display:block; } .ds-meta { margin:4px 0 0; font-size:14px; color:var(--color-ink-soft,#3a4a5c); }"
+    },
+    {
+      "name": "App Header",
+      "kind": "nav",
+      "refersTo": "app-header",
+      "description": "Sticky ink bar with wordmark and ghost sign-out.",
+      "html": "<header class=\"ds-header\"><span class=\"ds-mark\">Trip Planner</span><button class=\"ds-ghost\">Sign out</button></header>",
+      "css": ".ds-header { display:flex; align-items:center; justify-content:space-between; padding:8px 16px; background:var(--color-ink,#0f1b2a); color:#fff; } .ds-mark { font:600 18px/1.45 inherit; letter-spacing:-0.025em; } .ds-ghost { min-height:44px; padding:0 12px; border:1px solid rgba(255,255,255,0.3); border-radius:8px; background:transparent; color:rgba(255,255,255,0.8); font:500 14px/1.45 inherit; } .ds-ghost:hover { background:rgba(255,255,255,0.1); }"
+    },
+    {
+      "name": "Trip Tabs",
+      "kind": "nav",
+      "refersTo": "trip-tab-active",
+      "description": "Section tabs with a 4px signage-blue underline on the active tab.",
+      "html": "<nav class=\"ds-tabs\"><a class=\"ds-tab ds-tab-on\">Itinerary</a><a class=\"ds-tab\">Finances</a></nav>",
+      "css": ".ds-tabs { display:flex; gap:4px; border-bottom:1px solid var(--color-rule,#c9d3dc); } .ds-tab { display:flex; align-items:center; min-height:44px; margin-bottom:-1px; padding:0 16px; border-bottom:4px solid transparent; color:var(--color-ink-soft,#3a4a5c); font:400 16px/1.45 inherit; } .ds-tab-on { border-bottom-color:var(--color-sign,#0a5a9c); color:var(--color-ink,#0f1b2a); font-weight:600; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Station Signage",
+    "overview": "A day is read the way a platform sign is read: one continuous line, numbered roundels for stops, coloured segments for the legs between them, and a single signal-yellow panel marking where to go next. The ground is a cool white, text is deep signage ink, and signage blue (sign) is the only interactive accent. Sizes are large and tabular, because the reader is outdoors, one-handed, on a phone in Japan.\n\nDensity is low-chrome and high-legibility: text is 14px at its smallest in running UI, controls are at least 44px tall, and one primary action per stop (Add spend) carries the ink fill while everything else is a quiet outlined button. Colour has jobs: signal yellow means next, the four mode colours mean how you travel, alert red means something needs checking. Nothing is decorative.\n\nDesktop keeps the same language in two columns: the timeline on the left, a sticky map on the right. On phones the map is a bottom sheet opened from a fixed bar.",
+    "keyCharacteristics": [
+      "Cool white ground, ink header, signage blue interactive accent.",
+      "Numbered roundels with a thick ring on a 6px vertical rail.",
+      "Transit mode colours are the line colours, shared by timeline rails, leg swatches, colour key and map polylines.",
+      "Bilingual place names: English over Japanese, the Japanese on its own lang=\"ja\" line.",
+      "Flat surfaces, hairline rule borders, shadows only on floating layers."
+    ],
+    "rules": [
+      { "name": "The Next-Only Yellow Rule", "body": "Signal yellow appears only for the next stop and today. If a second thing wants to be yellow, it is not the next stop.", "section": "colors" },
+      { "name": "The Mode Is Colour Rule", "body": "A leg's colour comes from its mode via one shared mapping (colourFor). Express, limited express and Shinkansen share red; do not add a hue per service class. Walking is dotted grey, never solid.", "section": "colors" },
+      { "name": "The Two Reds Rule", "body": "Express Red marks a mode; Alert Red marks a problem. Never swap them.", "section": "colors" },
+      { "name": "The Two-Line Name Rule", "body": "English place name first, Japanese name beneath on its own line in lang=\"ja\"; Japanese line names in route legs also sit on their own line.", "section": "typography" },
+      { "name": "The Floor Rule", "body": "Running text is 14px or larger. The 12px bold Next and Today badges are the only exception and are carried as a defect, not a size to reuse.", "section": "typography" },
+      { "name": "The Flat-Until-Floating Rule", "body": "Only layers that float above the page (toast, sheet) cast a shadow. Cards never do.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do use ink for the single primary action per stop and for the active day tab; use signage blue for selection, focus and links.",
+      "Do colour any new route or map element from the shared mode mapping: walk dotted grey, train blue, express red, bus green.",
+      "Do keep every touch target at 44px or taller and running text at 14px or larger.",
+      "Do put the Japanese name on its own line under the English one, in lang=\"ja\".",
+      "Do keep times, minutes and yen in tabular numerals."
+    ],
+    "donts": [
+      "Don't use signal yellow for anything but next/now (Next stop, Today, selection highlight).",
+      "Don't give express, limited express and Shinkansen separate colours.",
+      "Don't stack identical white cards with five buttons each; one primary action, the rest behind More.",
+      "Don't add shadows to cards; shadows belong to floating layers only.",
+      "Don't use Alert Red as a mode colour or Express Red as an error colour."
+    ]
+  }
+}
