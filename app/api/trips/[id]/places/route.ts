@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { apiUser, badRequest } from "@/lib/auth";
+import { geocodePlace } from "@/lib/ai/geocode";
 import { inJapan, JAPAN_ONLY } from "@/lib/japan";
 
 export const runtime = "nodejs";
@@ -30,9 +31,23 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/trips/[
   const b = parsed.data;
   if ((b.lat === null) !== (b.lng === null)) return badRequest("Give both latitude and longitude, or neither.");
   if (b.kind !== "hub" && b.lat !== null && b.lng !== null && !inJapan(b.lat, b.lng)) return badRequest(`Those coordinates are outside Japan. ${JAPAN_ONLY}`, 422);
+  let city: string | null = null;
   if (b.dayId) {
-    const { data: day } = await supabase.from("days").select("id").eq("id", b.dayId).eq("trip_id", tripId).maybeSingle();
+    const { data: day } = await supabase.from("days").select("id, city").eq("id", b.dayId).eq("trip_id", tripId).maybeSingle();
     if (!day) return badRequest("That day does not belong to this trip", 404);
+    city = day.city;
+  }
+
+  // No coordinates given (e.g. a scanned booking): look a pin up so the place can be mapped and routed.
+  let { lat, lng } = b;
+  let address = b.address ?? null;
+  if (lat === null && lng === null && b.kind !== "hub") {
+    const pin = await geocodePlace(b.name, city, address);
+    if (pin) {
+      lat = pin.lat;
+      lng = pin.lng;
+      address = address ?? pin.address;
+    }
   }
 
   const { data: place, error } = await supabase
@@ -43,10 +58,10 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/trips/[
       name: b.name,
       name_ja: b.nameJa || null,
       category: b.category ?? null,
-      address: b.address ?? null,
-      lat: b.lat,
-      lng: b.lng,
-      needs_geocoding: b.lat === null,
+      address,
+      lat,
+      lng,
+      needs_geocoding: lat === null,
       duration_min: b.durationMin ?? null,
       notes: b.notes ?? null,
     })

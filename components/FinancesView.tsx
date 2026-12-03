@@ -312,6 +312,21 @@ function splitText(t: Tx, name: (id: string) => string, money: (n: number) => st
   return t.splits.map((s) => `${name(s.memberId)} ${money(s.shareBase)}`).join(" · ");
 }
 
+/** Who owes the payer for this expense, e.g. "Traveler 2 owes you ¥8,000 ($68.00)". Null when nobody else shares it. */
+function owingLines(t: Tx, meId: string | undefined, baseCurrency: string, name: (id: string) => string, money: (n: number) => string): string[] {
+  if (t.kind !== "expense") return [];
+  const ratio = t.amountBase > 0 ? t.amount / t.amountBase : 1;
+  const show = (shareBase: number) => (t.currency === baseCurrency ? money(shareBase) : `${formatMoney(shareBase * ratio, t.currency)} (${money(shareBase)})`);
+  const others = t.splits.filter((s) => s.memberId !== t.paidBy && s.shareBase > 0);
+  const payer = t.paidBy === meId ? "you" : name(t.paidBy);
+  if (t.paidBy === meId) return others.map((s) => `${name(s.memberId)} owes you ${show(s.shareBase)}`);
+  if (meId) {
+    const mine = others.find((s) => s.memberId === meId);
+    return mine ? [`You owe ${payer} ${show(mine.shareBase)}`] : [];
+  }
+  return others.map((s) => `${name(s.memberId)} owes ${payer} ${show(s.shareBase)}`);
+}
+
 function TransactionsByDay({ data, name, money, act }: { data: FinanceData; name: (id: string) => string; money: (n: number) => string; act: Act }) {
   // Only the signed-in traveller's own transactions: ones they paid, or ones they share in.
   // (If this account isn't linked to a traveller yet, there is no "mine", so everything is shown.)
@@ -409,6 +424,7 @@ function TransactionsByDay({ data, name, money, act }: { data: FinanceData; name
           <ul className="divide-y divide-rule border-t border-rule">
             {items.map((t) => {
               const split = splitText(t, name, money);
+              const owing = owingLines(t, meId, data.baseCurrency, name, money);
               const confirming = confirmId === t.id;
               return (
                 <li key={t.id} className="px-4 py-3">
@@ -426,7 +442,14 @@ function TransactionsByDay({ data, name, money, act }: { data: FinanceData; name
                     {[t.kind === "settlement" ? null : t.category.charAt(0).toUpperCase() + t.category.slice(1), t.place, `Paid by ${name(t.paidBy)}`].filter(Boolean).join(" · ")}
                   </p>
                   <div className="mt-1 flex items-center justify-between gap-3">
-                    <p className="min-w-0 text-sm text-ink-soft">{split}</p>
+                    <div className="min-w-0 text-sm text-ink-soft">
+                      <p>{split}</p>
+                      {owing.map((line) => (
+                        <p key={line} className="font-medium text-ink">
+                          {line}
+                        </p>
+                      ))}
+                    </div>
                     <button
                       className={`inline-flex min-h-11 shrink-0 items-center rounded-lg px-3 text-sm font-semibold ${confirming ? "bg-alert text-white" : "text-ink-soft hover:text-ink"}`}
                       onClick={() => {
