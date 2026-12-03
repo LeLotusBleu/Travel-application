@@ -8,6 +8,7 @@ export function TripTabs({ tripId }: { tripId: string }) {
   const tabs = [
     { href: `/trips/${tripId}`, label: "Itinerary" },
     { href: `/trips/${tripId}/finances`, label: "Finances" },
+    { href: `/trips/${tripId}/ai`, label: "Smart add" },
   ];
   return (
     <nav className="flex gap-1 border-b border-rule" aria-label="Trip sections">

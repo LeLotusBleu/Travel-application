@@ -30,6 +30,15 @@ Subscribe to the NAVITIME Route (Totalnavi) API on RapidAPI (the free Basic plan
 3. **Itinerary tab:** view each day, reorder or remove stops, set times, add places by latitude/longitude, add spending (food, shopping, ...) against a place, and check a route between two stops.
 4. **Finances tab:** see who owes whom, record the payment with "Mark as paid", add transactions (equal split or custom amounts), see budget against spending, and link Traveler 2's account by email (they must sign up first).
 
+## Smart add (AI)
+
+The **Smart add** tab uses an [OpenCode Go](https://opencode.ai) key (`OPENCODE_GO_API_KEY`, server-side only; `AI_MOCK=true` returns sample results without a key).
+
+- **Scan a booking:** upload a screenshot/photo of a flight, hotel or train confirmation (or paste the email text). The model extracts the booking, you review it, and it is added to the day with that date, with the time and confirmation number in the stop note. Images only: screenshot a PDF first.
+- **Find places from a short video:** paste a TikTok or YouTube Shorts link. The caption/description (via oEmbed) and thumbnail are analysed, optionally with pasted caption or screenshots when a link yields little. Pick the day and where you start (default: that day's hotel). Each recommendation shows what it is, a rough price, how to get there, Google rating/price and a Google Maps directions link, and can be added to the day.
+- Model is `OPENCODE_GO_MODEL` (default `deepseek-v4.1-flash`; it must accept images).
+- Limits: the app never downloads the video itself, so it only sees the caption, description, thumbnail and any screenshots you give it. Travel times and prices from the model are estimates. NAVITIME only covers Japan, so outside Japan use the Google Maps link for real directions.
+
 ## Route lookups and the 500-call limit
 
 - Routes are **timetable searches** for the planned departure time, not live delay data.

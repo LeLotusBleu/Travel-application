@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { apiUser, badRequest } from "@/lib/auth";
-import { localToIso } from "@/lib/time";
+import { zonedToIso } from "@/lib/ai/booking";
 
 export const runtime = "nodejs";
 
@@ -44,7 +44,9 @@ export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/trips/
   if (b.plannedStart !== undefined) {
     if (b.plannedStart === null || b.plannedStart === "") update.planned_start = null;
     else {
-      const iso = localToIso(b.plannedStart);
+      // Interpret the typed time in the trip's own zone (not always Japan).
+      const { data: trip } = await supabase.from("trips").select("timezone").eq("id", tripId).maybeSingle();
+      const iso = zonedToIso(b.plannedStart, trip?.timezone ?? "Asia/Tokyo");
       if (!iso) return badRequest("Time must look like 2027-03-15T10:00");
       update.planned_start = iso;
     }
