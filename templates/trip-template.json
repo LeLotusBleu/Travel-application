@@ -1,0 +1,145 @@
+{
+  "_readme": "Template for importing a trip (Trips page > Import). Replace the example values, delete what you don't need. Fields starting with _ are ignored. Every place needs a unique id; days refer to places by that id in `ref`. Dates are yyyy-mm-dd, times are ISO 8601 with the local offset.",
+  "schemaVersion": "1",
+
+  "trip": {
+    "name": "Tokyo & Kyoto, April 2027",
+    "startDate": "2027-04-01",
+    "endDate": "2027-04-05",
+    "baseCurrency": "SGD",
+    "timezone": "Asia/Tokyo",
+    "fx": {
+      "from": "JPY",
+      "to": "SGD",
+      "rate": 0.0085,
+      "asOf": "2027-03-01",
+      "source": "Where the rate came from (optional)"
+    },
+    "travelers": [
+      { "id": "t1", "label": "Traveler 1" },
+      { "id": "t2", "label": "Traveler 2" }
+    ]
+  },
+
+  "hubs": [
+    {
+      "id": "narita",
+      "name": "Narita International Airport",
+      "lat": 35.772,
+      "lng": 140.3929,
+      "coordsApprox": true,
+      "address": "1-1 Furugome, Narita, Chiba"
+    },
+    {
+      "id": "tokyo_station",
+      "name": "Tokyo Station",
+      "lat": 35.6812,
+      "lng": 139.7671
+    }
+  ],
+
+  "hotels": [
+    {
+      "id": "h_example",
+      "name": "Example Hotel Shinjuku",
+      "lat": 35.6938,
+      "lng": 139.7034,
+      "address": "1-2-3 Shinjuku, Tokyo",
+      "notes": "Check-in 15:00, check-out 11:00",
+
+      "checkIn": "2027-04-01",
+      "checkOut": "2027-04-04"
+    }
+  ],
+
+  "sites": [
+    {
+      "id": "senso_ji",
+      "name": "Senso-ji Temple",
+      "category": "temple",
+      "lat": 35.7148,
+      "lng": 139.7967,
+      "durationMin": 90,
+      "notes": "Go early to avoid crowds"
+    },
+    {
+      "id": "unknown_pin",
+      "name": "A place you haven't located yet",
+      "lat": null,
+      "lng": null,
+      "needsGeocoding": true
+    }
+  ],
+
+  "restaurants": [
+    {
+      "id": "r_example",
+      "name": "Example Ramen",
+      "category": "ramen",
+      "address": "4-5-6 Shibuya, Tokyo",
+      "lat": 35.658,
+      "lng": 139.7016,
+      "coordsApprox": true,
+      "notes": "Expect a 30 minute wait"
+    }
+  ],
+
+  "days": [
+    {
+      "date": "2027-04-01",
+      "title": "Arrive in Tokyo",
+      "city": "Tokyo",
+      "notes": "Optional note shown under the day heading",
+      "stops": [
+        { "ref": "narita", "plannedStart": "2027-04-01T14:00:00+09:00", "fixed": true, "note": "Flight lands 13:20" },
+        { "ref": "h_example", "plannedStart": "2027-04-01T16:30:00+09:00" },
+        { "ref": "r_example", "plannedStart": "2027-04-01T19:00:00+09:00", "optional": true }
+      ]
+    },
+    {
+      "date": "2027-04-02",
+      "title": "Asakusa",
+      "city": "Tokyo",
+      "stops": [
+        { "ref": "senso_ji", "plannedStart": "2027-04-02T09:00:00+09:00" },
+        { "ref": "tokyo_station", "plannedStart": "2027-04-02T13:00:00+09:00" }
+      ]
+    }
+  ],
+
+  "expenses": [
+    {
+      "id": "e_hotel_t1",
+      "label": "Example Hotel Shinjuku, Traveler 1's room (3 nights)",
+      "category": "accommodation",
+      "originalAmount": 36000,
+      "originalCurrency": "JPY",
+      "paidBy": "t1",
+      "_note": "Has paidBy and an amount, so it is imported as a paid transaction."
+    },
+    {
+      "id": "e_hotel_t2",
+      "label": "Example Hotel Shinjuku, Traveler 2's room (3 nights)",
+      "category": "accommodation",
+      "originalAmount": 36000,
+      "originalCurrency": "JPY",
+      "paidBy": "t2"
+    },
+    {
+      "id": "e_shinkansen",
+      "label": "Tokyo to Kyoto Shinkansen (not booked yet)",
+      "category": "transport",
+      "originalAmount": 14000,
+      "originalCurrency": "JPY",
+      "estimated": true,
+      "_note": "No paidBy, so it goes into the budget as a planned cost instead."
+    },
+    {
+      "id": "e_food",
+      "label": "Food and drink",
+      "category": "food",
+      "amount": null,
+      "_note": "A null amount is a budget line with no figure yet."
+    }
+  ]
+}
