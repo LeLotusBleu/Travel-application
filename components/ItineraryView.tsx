@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import type { DayView, MemberView, PlaceView, RouteResult, StopView, TripView } from "./types";
 import { colourFor, MODE_LEGEND, type MapRoute, type MapStop } from "./MapView";
+import { ModalSheet } from "./ModalSheet";
 import { NearbyEat } from "./NearbyEat";
 
 function EatIcon() {
@@ -175,13 +176,6 @@ export function ItineraryView({ trip, days, places, members }: { trip: TripView;
     return out;
   }, [day, routes]);
 
-  useEffect(() => {
-    if (!mapOpen) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMapOpen(false);
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [mapOpen]);
-
   if (days.length === 0) return <p className="text-base text-ink-soft">This trip has no days yet. Import an itinerary from the trips page to get started.</p>;
 
   const mapBlock =
@@ -290,22 +284,19 @@ export function ItineraryView({ trip, days, places, members }: { trip: TripView;
             </div>
           </div>
           {mapOpen && (
-            <div className="fixed inset-0 z-50 flex items-end bg-ink/50" onClick={() => setMapOpen(false)}>
-              <div
-                role="dialog"
-                aria-label={`Map for day ${dayIndex + 1}`}
-                className="sheet-in w-full rounded-t-2xl bg-panel p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(15,27,42,0.2)]"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="mb-2 flex items-center justify-between">
-                  <h3 className="text-base font-semibold">Day {dayIndex + 1} map</h3>
-                  <button className={btn} onClick={() => setMapOpen(false)} autoFocus>
-                    Close
-                  </button>
-                </div>
-                {mapBlock}
+            <ModalSheet
+              label={`Map for day ${dayIndex + 1}`}
+              onClose={() => setMapOpen(false)}
+              className="rounded-t-2xl p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(15,27,42,0.2)]"
+            >
+              <div className="mb-2 flex items-center justify-between">
+                <h3 className="text-base font-semibold">Day {dayIndex + 1} map</h3>
+                <button className={btn} onClick={() => setMapOpen(false)} autoFocus>
+                  Close
+                </button>
               </div>
-            </div>
+              {mapBlock}
+            </ModalSheet>
           )}
         </>
       )}
@@ -609,39 +600,29 @@ function SpendForm({ trip, stop, members, run, onDone }: { trip: TripView; stop:
 
 /** A pop-up map showing a single place's pin. */
 function PinSheet({ stop, onClose }: { stop: StopView | null; onClose: () => void }) {
-  useEffect(() => {
-    if (!stop) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [stop, onClose]);
-
   if (!stop || stop.place.lat === null || stop.place.lng === null) return null;
   const pin: MapStop = { id: stop.id, name: stop.place.name, lat: stop.place.lat, lng: stop.place.lng, order: 1 };
   return (
-    <div className="fixed inset-0 z-50 flex items-end bg-ink/50 lg:items-center lg:justify-center" onClick={onClose}>
-      <div
-        role="dialog"
-        aria-label={`Map of ${stop.place.name}`}
-        className="sheet-in w-full rounded-t-2xl bg-panel p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(15,27,42,0.2)] lg:max-w-lg lg:rounded-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-2 flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h3 className="text-base font-semibold">{stop.place.name}</h3>
-            {stop.place.nameJa && (
-              <p lang="ja" className="text-base text-ink-soft">
-                {stop.place.nameJa}
-              </p>
-            )}
-          </div>
-          <button className={btn} onClick={onClose} autoFocus>
-            Close
-          </button>
+    <ModalSheet
+      label={`Map of ${stop.place.name}`}
+      onClose={onClose}
+      className="rounded-t-2xl p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(15,27,42,0.2)] lg:max-w-lg lg:rounded-2xl"
+    >
+      <div className="mb-2 flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="text-base font-semibold">{stop.place.name}</h3>
+          {stop.place.nameJa && (
+            <p lang="ja" className="text-base text-ink-soft">
+              {stop.place.nameJa}
+            </p>
+          )}
         </div>
-        <MapView stops={[pin]} routes={[]} activeStopId={stop.id} mapClassName="h-[50dvh] lg:h-[24rem]" />
+        <button className={btn} onClick={onClose} autoFocus>
+          Close
+        </button>
       </div>
-    </div>
+      <MapView stops={[pin]} routes={[]} activeStopId={stop.id} mapClassName="h-[50dvh] lg:h-[24rem]" />
+    </ModalSheet>
   );
 }
 
