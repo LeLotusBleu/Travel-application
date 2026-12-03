@@ -38,7 +38,7 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/trips/[
   const form = await request.formData().catch(() => null);
   if (!form) return badRequest("Send the request as form data.");
   const url = String(form.get("url") ?? "").trim();
-  const caption = String(form.get("caption") ?? "").trim().slice(0, 4000);
+  const caption = String(form.get("caption") ?? "").trim().slice(0, 12000);
   const dayId = String(form.get("dayId") ?? "");
   const originPlaceId = String(form.get("originPlaceId") ?? "");
   const shots = form.getAll("images").filter((f): f is File => f instanceof File).slice(0, MAX_SHOTS);

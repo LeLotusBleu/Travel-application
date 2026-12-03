@@ -378,6 +378,11 @@ function VideoPanel({ tripId, timezone, baseCurrency, fx, days }: { tripId: stri
           </div>
         )}
         {state.meta?.evidence && <Evidence items={state.meta.evidence} />}
+        {state.phase !== "running" && video?.source === "youtube" && state.meta?.evidence?.some((e) => e.id === "transcript" && !e.ok && e.detail !== "checking") && (
+          <p className="rounded-xl border border-rule bg-panel p-4 text-base text-pretty">
+            <span className="font-semibold">Want it to use what is said?</span> On the YouTube page, open the description and choose Show transcript, copy it, and paste it into the Caption box. Or save the video and use &ldquo;Or upload the video itself&rdquo; for on-screen text.
+          </p>
+        )}
         {state.phase === "running" && <RunProgress stages={VIDEO_STAGES} state={state} noun="place" onCancel={cancel} />}
         {state.phase === "error" && (
           <p role="alert" className="rounded-xl border border-alert bg-white p-4 text-base text-alert">
