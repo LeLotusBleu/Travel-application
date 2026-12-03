@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ImportTripForm } from "@/components/ImportTripForm";
 import { requireUser } from "@/lib/auth";
+import { formatTripRange, tripLength } from "@/lib/trip-dates";
 
 export default async function TripsPage() {
   const { supabase } = await requireUser();
@@ -20,7 +21,7 @@ export default async function TripsPage() {
             <Link href={`/trips/${t.id}`} className="block rounded-xl border border-stone-200 bg-white p-4 shadow-sm hover:border-stone-400">
               <div className="font-medium">{t.name}</div>
               <div className="text-sm text-stone-600">
-                {t.start_date} → {t.end_date} · {t.base_currency}
+                {formatTripRange(t.start_date, t.end_date)} · {tripLength(t.start_date, t.end_date)} · {t.base_currency}
               </div>
             </Link>
           </li>

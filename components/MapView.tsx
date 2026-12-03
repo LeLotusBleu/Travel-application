@@ -37,7 +37,7 @@ const MAP_ID = process.env.NEXT_PUBLIC_GOOGLE_MAP_ID || "DEMO_MAP_ID";
 
 let loader: Promise<void> | null = null;
 /** Loads the Maps JavaScript API once, in the browser only. */
-function loadGoogleMaps(): Promise<void> {
+export function loadGoogleMaps(): Promise<void> {
   if (loader) return loader;
   loader = new Promise((resolve, reject) => {
     // The API object can exist before it has finished initialising, so wait until importLibrary is callable.
@@ -177,8 +177,8 @@ export function MapView({ stops, routes, activeStopId, mapClassName = "h-[22rem]
       ) : (
         <div ref={el} className={`w-full ${mapClassName}`} role="region" aria-label="Map of this day's stops and routes" />
       )}
-      <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-stone-200 px-3 py-2 text-xs text-stone-600">
-        {routes.length === 0 && <span>Dashed grey lines are straight-line links. Check a route to draw the real journey.</span>}
+      <div className={`flex-wrap gap-x-4 gap-y-1 border-t border-stone-200 px-3 py-2 text-xs text-stone-600 ${routes.length === 0 && stops.length <= 1 ? "hidden" : "flex"}`}>
+        {routes.length === 0 && stops.length > 1 && <span>Dashed grey lines are straight-line links. Check a route to draw the real journey.</span>}
         {routes.length > 0 &&
           MODE_LEGEND.map((l) => (
             <span key={l.label} className="inline-flex items-center gap-1.5">

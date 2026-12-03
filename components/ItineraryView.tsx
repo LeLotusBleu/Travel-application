@@ -5,6 +5,15 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import type { DayView, MemberView, PlaceView, RouteResult, StopView, TripView } from "./types";
 import { colourFor, MODE_LEGEND, type MapRoute, type MapStop } from "./MapView";
+import { NearbyEat } from "./NearbyEat";
+
+function EatIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 20 20" className="size-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M6 2.5v6M3.5 2.5v4a2.5 2.5 0 0 0 5 0v-4M6 8.5v9M14.5 17.5v-15c-2 1-3 3.5-3 6.5h3" />
+    </svg>
+  );
+}
 import type { RouteLeg, RouteOption } from "@/lib/navitime";
 import { formatMoney } from "@/lib/money";
 import { toLocalHm, toLocalIso } from "@/lib/time";
@@ -102,6 +111,9 @@ export function ItineraryView({ trip, days, places, members }: { trip: TripView;
   const [activeStopId, setActiveStopId] = useState<string | null>(null);
   const [routes, setRoutes] = useState<RouteStore>({});
   const [mapOpen, setMapOpen] = useState(false);
+  const [eatOpen, setEatOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const [pinStopId, setPinStopId] = useState<string | null>(null);
 
   const run: Run = async (p) => {
     const r = await p;
@@ -131,6 +143,12 @@ export function ItineraryView({ trip, days, places, members }: { trip: TripView;
     scrolledToNext.current = true;
     document.querySelector('[data-next="true"]')?.scrollIntoView({ block: "start" });
   }, [nextStopId]);
+
+  // Until the traveller shares their location, "Eat nearby" searches around this day's first stop that has a pin.
+  const eatStop = useMemo(() => {
+    const s = (day?.stops ?? []).find((x) => x.place.lat !== null && x.place.lng !== null);
+    return s ? { lat: s.place.lat as number, lng: s.place.lng as number, label: s.place.name } : null;
+  }, [day]);
 
   const mapStops = useMemo<MapStop[]>(
     () =>
@@ -190,7 +208,10 @@ export function ItineraryView({ trip, days, places, members }: { trip: TripView;
               Day {dayIndex + 1}
               {day.title ? ` · ${day.title}` : ""}
             </h2>
-            <p className="text-base text-ink-soft">{dayLabel(day.date).long}</p>
+            <p className="text-base text-ink-soft">
+              {dayLabel(day.date).weekday} {dayLabel(day.date).short}
+              {day.city ? ` · ${day.city}` : ""}
+            </p>
             {day.notes && <p className="mt-1 max-w-prose text-base text-ink-soft">{day.notes}</p>}
           </header>
 
@@ -217,18 +238,34 @@ export function ItineraryView({ trip, days, places, members }: { trip: TripView;
                   selected={activeStopId === stop.id}
                   next={nextStopId === stop.id}
                   onSelect={() => setActiveStopId(stop.id)}
+                  onShowMap={() => setPinStopId(stop.id)}
                 />
               </li>
             ))}
             {day.stops.length === 0 && <li className="rounded-xl border border-dashed border-rule p-4 text-base text-ink-soft">No stops yet for this day. Add one below.</li>}
           </ol>
 
-          <AddStop tripId={trip.id} dayId={day.id} places={places} run={run} />
+          {/* Adding places is occasional, so it stays out of the way until asked for. */}
+          <button className={btn} onClick={() => setAddOpen((v) => !v)} aria-expanded={addOpen} aria-controls="add-places">
+            {addOpen ? "Hide add places" : "Add places"}
+          </button>
+          {addOpen && (
+            <div id="add-places" className="space-y-5">
+              <AddStop tripId={trip.id} dayId={day.id} places={places} run={run} />
+              <AddPlaceForm tripId={trip.id} days={days} run={run} />
+            </div>
+          )}
         </section>
 
         {isDesktop && (
           <div className="relative">
-            <div className="sticky top-20">{mapBlock}</div>
+            <div className="sticky top-20 space-y-3">
+              <button className={`${btn} gap-2`} onClick={() => setEatOpen(true)} aria-haspopup="dialog">
+                <EatIcon />
+                Eat nearby
+              </button>
+              {mapBlock}
+            </div>
           </div>
         )}
       </div>
@@ -236,15 +273,21 @@ export function ItineraryView({ trip, days, places, members }: { trip: TripView;
       <p className="max-w-prose text-sm text-ink-soft">
         Routes are timetable searches for the planned departure time, not live delays. Saved results are reused; each fresh lookup uses one of the free plan&apos;s 500 monthly calls.
       </p>
-      <AddPlaceForm tripId={trip.id} days={days} run={run} />
+      <PinSheet stop={day.stops.find((s) => s.id === pinStopId) ?? null} onClose={() => setPinStopId(null)} />
+      <NearbyEat open={eatOpen} onClose={() => setEatOpen(false)} presetOrigin={eatStop} />
 
       {!isDesktop && (
         <>
           <div className="fixed inset-x-0 bottom-0 z-40 border-t border-rule bg-panel/95 px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm">
-            <button className={`${btnPrimary} w-full gap-2`} onClick={() => setMapOpen(true)} aria-haspopup="dialog">
-              <span aria-hidden="true" className="inline-block size-3 rounded-full bg-signal" />
-              Map · {mapStops.length} {mapStops.length === 1 ? "stop" : "stops"}
-            </button>
+            <div className="flex gap-2">
+              <button className={`${btnPrimary} min-w-0 flex-1`} onClick={() => setMapOpen(true)} aria-haspopup="dialog">
+                Map
+              </button>
+              <button className={`${btn} min-w-0 flex-1 gap-2`} onClick={() => setEatOpen(true)} aria-haspopup="dialog">
+                <EatIcon />
+                Eat nearby
+              </button>
+            </div>
           </div>
           {mapOpen && (
             <div className="fixed inset-0 z-50 flex items-end bg-ink/50" onClick={() => setMapOpen(false)}>
@@ -305,7 +348,7 @@ function DayStrip({ days, activeId, todayDate, onPick }: { days: DayView[]; acti
             aria-controls="day-panel"
             tabIndex={active ? 0 : -1}
             onClick={() => onPick(d.id)}
-            className={`min-h-16 shrink-0 rounded-xl border-2 px-3 py-1.5 text-left ${active ? "border-ink bg-ink text-white" : "border-rule bg-panel text-ink hover:border-ink-soft"}`}
+            className={`min-h-14 shrink-0 rounded-xl border-2 px-3 py-1.5 text-left ${active ? "border-ink bg-ink text-white" : "border-rule bg-panel text-ink hover:border-ink-soft"}`}
           >
             <span className="flex items-center gap-1.5 text-sm font-semibold">
               Day {i + 1}
@@ -314,7 +357,6 @@ function DayStrip({ days, activeId, todayDate, onPick }: { days: DayView[]; acti
             <span className={`block text-sm ${active ? "text-white/85" : "text-ink-soft"}`}>
               {l.weekday} {l.short}
             </span>
-            {d.city && <span className={`block text-sm ${active ? "text-white/85" : "text-ink-soft"}`}>{d.city}</span>}
           </button>
         );
       })}
@@ -323,7 +365,7 @@ function DayStrip({ days, activeId, todayDate, onPick }: { days: DayView[]; acti
 }
 
 // ------------------------------------------------------------------ stop row
-function StopRow({ trip, stop, index, count, members, run, selected, next, onSelect }: { trip: TripView; stop: StopView; index: number; count: number; members: MemberView[]; run: Run; selected: boolean; next: boolean; onSelect: () => void }) {
+function StopRow({ trip, stop, index, count, members, run, selected, next, onSelect, onShowMap }: { trip: TripView; stop: StopView; index: number; count: number; members: MemberView[]; run: Run; selected: boolean; next: boolean; onSelect: () => void; onShowMap: () => void }) {
   const [panel, setPanel] = useState<null | "spend" | "more" | "edit">(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const time = toLocalHm(stop.plannedStart, trip.timezone);
@@ -336,7 +378,6 @@ function StopRow({ trip, stop, index, count, members, run, selected, next, onSel
     return () => clearTimeout(t);
   }, [confirmRemove]);
 
-  const flags = [stop.place.kind, stop.fixed ? "fixed" : null, stop.optional ? "optional" : null].filter(Boolean).join(" · ");
 
   return (
     <div className="grid grid-cols-[2.75rem_minmax(0,1fr)] gap-x-3">
@@ -371,22 +412,34 @@ function StopRow({ trip, stop, index, count, members, run, selected, next, onSel
         </div>
 
         {stop.note && <p className={`mt-1 max-w-prose text-base ${next ? "text-ink" : "text-ink-soft"}`}>{stop.note}</p>}
-        <p className={`mt-1 text-sm capitalize ${next ? "text-ink" : "text-ink-soft"}`}>
-          {flags}
-          {canRoute && stop.place.coordsApprox && (
-            <span className={`ml-2 inline-flex items-center gap-1 normal-case font-semibold ${next ? "text-ink" : "text-alert"}`} title="The pin for this place is approximate">
-              <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.6">
-                <path d="M8 1.8 15 14H1L8 1.8Z" strokeLinejoin="round" />
-                <path d="M8 6.5v3.5M8 12v.1" strokeLinecap="round" />
+        <p className={`mt-1 flex flex-wrap items-center gap-x-2 text-sm capitalize ${next ? "text-ink" : "text-ink-soft"}`}>
+          {canRoute ? (
+            <button
+              type="button"
+              onClick={onShowMap}
+              aria-haspopup="dialog"
+              aria-label={`Show ${stop.place.name} on a map`}
+              className="-ml-1 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-1 font-semibold capitalize underline decoration-dotted underline-offset-4 hover:text-ink"
+            >
+              <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+                <path d="M8 14.5s4.5-4.2 4.5-7.8a4.5 4.5 0 1 0-9 0c0 3.6 4.5 7.8 4.5 7.8Z" />
+                <circle cx="8" cy="6.7" r="1.6" />
               </svg>
-              approx. pin
-            </span>
+              {stop.place.kind}
+            </button>
+          ) : (
+            <>
+              <span>{stop.place.kind}</span>
+              <span className="normal-case font-semibold text-alert">no pin yet</span>
+            </>
           )}
-          {!canRoute && <span className="ml-2 normal-case font-semibold text-alert">no pin yet</span>}
+          {[stop.fixed ? "fixed" : null, stop.optional ? "optional" : null].filter(Boolean).map((f) => (
+            <span key={f}>· {f}</span>
+          ))}
         </p>
 
-        <div className="mt-2 flex flex-wrap gap-2">
-          <button className={btnPrimary} onClick={() => setPanel(panel === "spend" ? null : "spend")} aria-expanded={panel === "spend"}>
+        <div className="mt-1 flex flex-wrap gap-2">
+          <button className={next ? btnPrimary : `${btn} text-ink-soft`} onClick={() => setPanel(panel === "spend" ? null : "spend")} aria-expanded={panel === "spend"}>
             Add spend
           </button>
           <button className={btn} onClick={() => setPanel(panel === "more" || panel === "edit" ? null : "more")} aria-expanded={panel === "more" || panel === "edit"} aria-label={`More actions for ${stop.place.name}`}>
@@ -554,6 +607,44 @@ function SpendForm({ trip, stop, members, run, onDone }: { trip: TripView; stop:
   );
 }
 
+/** A pop-up map showing a single place's pin. */
+function PinSheet({ stop, onClose }: { stop: StopView | null; onClose: () => void }) {
+  useEffect(() => {
+    if (!stop) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [stop, onClose]);
+
+  if (!stop || stop.place.lat === null || stop.place.lng === null) return null;
+  const pin: MapStop = { id: stop.id, name: stop.place.name, lat: stop.place.lat, lng: stop.place.lng, order: 1 };
+  return (
+    <div className="fixed inset-0 z-50 flex items-end bg-ink/50 lg:items-center lg:justify-center" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-label={`Map of ${stop.place.name}`}
+        className="sheet-in w-full rounded-t-2xl bg-panel p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(15,27,42,0.2)] lg:max-w-lg lg:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mb-2 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="text-base font-semibold">{stop.place.name}</h3>
+            {stop.place.nameJa && (
+              <p lang="ja" className="text-base text-ink-soft">
+                {stop.place.nameJa}
+              </p>
+            )}
+          </div>
+          <button className={btn} onClick={onClose} autoFocus>
+            Close
+          </button>
+        </div>
+        <MapView stops={[pin]} routes={[]} activeStopId={stop.id} mapClassName="h-[50dvh] lg:h-[24rem]" />
+      </div>
+    </div>
+  );
+}
+
 // -------------------------------------------------------------------- routes
 /** A vertical stack of coloured segments, one per leg, sized by minutes: the "line" between two stops. */
 function LegRail({ legs }: { legs: RouteLeg[] | null }) {
@@ -649,8 +740,8 @@ function LegRow({ trip, from, to, dayDate, state: shared, onState }: { trip: Tri
       <div className="min-w-0 py-2 text-base">
         {!result && (
           <div className="flex flex-wrap items-center gap-3">
-            <button className={btn} disabled={missing || busy.loading} onClick={() => lookup(false)}>
-              {busy.loading ? "Finding route…" : `Show route to ${to.place.name}`}
+            <button className={btn} disabled={missing || busy.loading} onClick={() => lookup(false)} aria-label={busy.loading ? "Finding route" : `Show route to ${to.place.name}`}>
+              {busy.loading ? "Finding route…" : "Show route"}
             </button>
             {missing && <span className="text-sm font-medium text-alert">Add a pin to both places first.</span>}
           </div>

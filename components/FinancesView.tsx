@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { formatMoney } from "@/lib/money";
 import type { MemberView } from "./types";
@@ -8,6 +8,9 @@ import type { MemberView } from "./types";
 export type FinanceData = {
   tripId: string;
   baseCurrency: string;
+  tripStart: string;
+  tripEnd: string;
+  timezone: string;
   fx: { from: string; to: string; rate: number } | null;
   isOwner: boolean;
   members: MemberView[];
@@ -27,7 +30,8 @@ export type FinanceData = {
     splits: { memberId: string; shareBase: number }[];
   }[];
   budget: { id: string; label: string; category: string; amountBase: number | null; estimated: boolean }[];
-  places: { id: string; name: string }[];
+  /** Places that are in the itinerary, in itinerary order, with the day of their first stop. */
+  places: { id: string; name: string; day: number }[];
 };
 
 const input = "rounded border border-stone-300 px-2 py-1 text-sm";
@@ -127,33 +131,7 @@ export function FinancesView({ data }: { data: FinanceData }) {
 
       <AddTransaction data={data} act={act} />
 
-      <section className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
-        <h2 className="mb-3 font-semibold">Transactions</h2>
-        {data.transactions.length === 0 && <p className="text-sm text-stone-600">Nothing recorded yet.</p>}
-        <ul className="divide-y divide-stone-100">
-          {data.transactions.map((t) => (
-            <li key={t.id} className="flex flex-wrap items-start justify-between gap-2 py-2 text-sm">
-              <div>
-                <div className="font-medium">
-                  {t.description} {t.kind === "settlement" && <span className="rounded bg-stone-100 px-1.5 text-xs">settlement</span>}
-                </div>
-                <div className="text-stone-600">
-                  {t.date} · {t.category}
-                  {t.place ? ` · ${t.place}` : ""} · paid by {name(t.paidBy)}
-                  {t.splits.length > 0 && ` · split: ${t.splits.map((s) => `${name(s.memberId)} ${money(s.shareBase)}`).join(", ")}`}
-                </div>
-              </div>
-              <div className="text-right">
-                <div className="font-medium">{money(t.amountBase)}</div>
-                {t.currency !== data.baseCurrency && <div className="text-xs text-stone-500">{formatMoney(t.amount, t.currency)}</div>}
-                <button className={`${btn} mt-1`} onClick={() => confirm(`Delete "${t.description}"?`) && act(send("DELETE", `/api/trips/${data.tripId}/transactions/${t.id}`))}>
-                  Delete
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </section>
+      <TransactionsByDay data={data} name={name} money={money} act={act} />
 
       <section className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
         <h2 className="mb-3 font-semibold">Budget vs spent</h2>
@@ -192,7 +170,8 @@ function AddTransaction({ data, act }: { data: FinanceData; act: (p: Promise<{ o
   const [fxRate, setFxRate] = useState("");
   const [paidBy, setPaidBy] = useState(me);
   const [placeId, setPlaceId] = useState("");
-  const [mode, setMode] = useState<"equal" | "shares">("equal");
+  // Default to "just me"; splitting with others is a deliberate choice. (An account not yet linked to a traveller can't be "me".)
+  const [mode, setMode] = useState<"me" | "equal" | "shares">(me ? "me" : "equal");
   const [among, setAmong] = useState<string[]>(data.members.map((m) => m.id));
   const [custom, setCustom] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState<string | null>(null);
@@ -204,9 +183,12 @@ function AddTransaction({ data, act }: { data: FinanceData; act: (p: Promise<{ o
     const n = Number(amount);
     if (!description.trim()) return setMsg("Add a short description.");
     if (!(n > 0)) return setMsg("Enter an amount greater than zero.");
+    if (!placeId) return setMsg("Choose the place this was spent at.");
     if (needsRate && !(Number(fxRate) > 0)) return setMsg(`Enter the exchange rate: 1 ${cur} = ? ${data.baseCurrency}`);
     let members: { memberId: string; weight?: number }[];
-    if (mode === "equal") {
+    if (mode === "me") {
+      members = [{ memberId: me }];
+    } else if (mode === "equal") {
       if (among.length === 0) return setMsg("Pick at least one person to split between.");
       members = among.map((memberId) => ({ memberId }));
     } else {
@@ -218,7 +200,7 @@ function AddTransaction({ data, act }: { data: FinanceData; act: (p: Promise<{ o
     setMsg(null);
     const ok = await act(send("POST", `/api/trips/${data.tripId}/transactions`, {
       description: description.trim(), category, amount: n, currency: cur, fxRate: needsRate ? Number(fxRate) : undefined,
-      placeId: placeId || null, paidBy, split: { mode, members },
+      placeId, paidBy, split: { mode: mode === "shares" ? "shares" : "equal", members },
     }));
     if (ok) { setDescription(""); setAmount(""); setCustom({}); }
   }
@@ -232,20 +214,25 @@ function AddTransaction({ data, act }: { data: FinanceData; act: (p: Promise<{ o
         <label>Amount<br /><input className={`${input} w-28`} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></label>
         <label>Currency<br /><input className={`${input} w-20 uppercase`} maxLength={3} value={currency} onChange={(e) => setCurrency(e.target.value)} /></label>
         {needsRate && <label>1 {cur} = ? {data.baseCurrency}<br /><input className={`${input} w-28`} inputMode="decimal" value={fxRate} onChange={(e) => setFxRate(e.target.value)} /></label>}
-        <label>Place (optional)<br />
-          <select className={input} value={placeId} onChange={(e) => setPlaceId(e.target.value)}>
-            <option value="">–</option>
-            {data.places.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        <label className="w-full sm:w-auto sm:max-w-sm">Place<br />
+          <select className={`${input} w-full`} value={placeId} required onChange={(e) => setPlaceId(e.target.value)}>
+            <option value="">Choose a place…</option>
+            {[...new Set(data.places.map((p) => p.day))].map((day) => (
+              <optgroup key={day} label={`Day ${day}`}>
+                {data.places.filter((p) => p.day === day).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </optgroup>
+            ))}
           </select>
         </label>
         <label>Paid by<br /><select className={input} value={paidBy} onChange={(e) => setPaidBy(e.target.value)}>{data.members.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select></label>
       </div>
       <div className="mt-3 space-y-2">
         <div className="flex gap-4">
+          {me && <label className="flex items-center gap-1"><input type="radio" checked={mode === "me"} onChange={() => setMode("me")} /> Just me</label>}
           <label className="flex items-center gap-1"><input type="radio" checked={mode === "equal"} onChange={() => setMode("equal")} /> Split equally</label>
           <label className="flex items-center gap-1"><input type="radio" checked={mode === "shares"} onChange={() => setMode("shares")} /> Custom amounts</label>
         </div>
-        {mode === "equal" ? (
+        {mode === "me" ? null : mode === "equal" ? (
           <div className="flex flex-wrap gap-3">
             {data.members.map((m) => (
               <label key={m.id} className="flex items-center gap-1">
@@ -291,6 +278,174 @@ function MembersPanel({ data, act }: { data: FinanceData; act: (p: Promise<{ ok:
         ))}
       </ul>
       <p className="mt-2 text-xs text-stone-500">They need to sign up first. Once linked, they can sign in and see this trip.</p>
+    </section>
+  );
+}
+
+// ------------------------------------------------------------ transactions by day
+type Tx = FinanceData["transactions"][number];
+type Act = (p: Promise<{ ok: boolean; status: number; error?: string }>) => Promise<boolean>;
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+function utc(iso: string) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d));
+}
+function shortDate(iso: string) {
+  const d = utc(iso);
+  return `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
+}
+function dayRange(start: string, end: string) {
+  const out: string[] = [];
+  for (let t = utc(start).getTime(), last = utc(end).getTime(); t <= last && out.length < 60; t += 86_400_000) out.push(new Date(t).toISOString().slice(0, 10));
+  return out;
+}
+
+/** "Split equally between 2", "For Jack", or the individual shares when they differ. */
+function splitText(t: Tx, name: (id: string) => string, money: (n: number) => string) {
+  if (t.splits.length === 0) return null;
+  if (t.splits.length === 1) return `For ${name(t.splits[0].memberId)}`;
+  const first = t.splits[0].shareBase;
+  if (t.splits.every((s) => Math.abs(s.shareBase - first) < 0.015)) return `Split equally between ${t.splits.length}`;
+  return t.splits.map((s) => `${name(s.memberId)} ${money(s.shareBase)}`).join(" · ");
+}
+
+function TransactionsByDay({ data, name, money, act }: { data: FinanceData; name: (id: string) => string; money: (n: number) => string; act: Act }) {
+  // Only the signed-in traveller's own transactions: ones they paid, or ones they share in.
+  // (If this account isn't linked to a traveller yet, there is no "mine", so everything is shown.)
+  const meId = data.members.find((m) => m.isMe)?.id;
+  const mine = useMemo(
+    () => (meId ? data.transactions.filter((t) => t.paidBy === meId || t.splits.some((s) => s.memberId === meId)) : data.transactions),
+    [data.transactions, meId],
+  );
+
+  const days = useMemo(() => {
+    const trip = dayRange(data.tripStart, data.tripEnd);
+    const extra = [...new Set(mine.map((t) => t.date))].filter((d) => !trip.includes(d)).sort();
+    return [...trip.map((date, i) => ({ date, label: `Day ${i + 1}` })), ...extra.map((date) => ({ date, label: date < data.tripStart ? "Before trip" : "After trip" }))];
+  }, [data.tripStart, data.tripEnd, mine]);
+
+  const byDay = useMemo(() => {
+    const m = new Map<string, Tx[]>();
+    for (const t of mine) m.set(t.date, [...(m.get(t.date) ?? []), t]);
+    return m;
+  }, [mine]);
+
+  const [picked, setPicked] = useState<string | null>(null);
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  // Open on today during the trip, otherwise on the first day that has spending.
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: data.timezone });
+  const fallback = days.find((d) => d.date === today) ?? days.find((d) => byDay.has(d.date)) ?? days[0];
+  const activeDate = picked && days.some((d) => d.date === picked) ? picked : fallback?.date;
+  const activeIndex = Math.max(0, days.findIndex((d) => d.date === activeDate));
+  const items = byDay.get(activeDate ?? "") ?? [];
+  const spent = items.filter((t) => t.kind === "expense").reduce((s, t) => s + t.amountBase, 0);
+
+  function onKeyDown(e: React.KeyboardEvent) {
+    const next = e.key === "ArrowRight" ? activeIndex + 1 : e.key === "ArrowLeft" ? activeIndex - 1 : e.key === "Home" ? 0 : e.key === "End" ? days.length - 1 : null;
+    if (next === null || next < 0 || next >= days.length) return;
+    e.preventDefault();
+    setPicked(days[next].date);
+    refs.current[next]?.focus();
+  }
+
+  if (days.length === 0) return null;
+
+  return (
+    <section className="rounded-xl border border-rule bg-panel pt-4 shadow-sm">
+      <h2 className="px-4 text-lg font-semibold">Your transactions</h2>
+      {meId && <p className="px-4 text-sm text-ink-soft">Ones you paid or share in.</p>}
+
+      <div role="tablist" aria-label="Transactions by day" onKeyDown={onKeyDown} className="mt-3 flex gap-2 overflow-x-auto px-4 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {days.map((d, i) => {
+          const active = d.date === activeDate;
+          const total = (byDay.get(d.date) ?? []).filter((t) => t.kind === "expense").reduce((s, t) => s + t.amountBase, 0);
+          return (
+            <button
+              key={d.date}
+              ref={(el) => {
+                refs.current[i] = el;
+              }}
+              role="tab"
+              id={`tx-tab-${d.date}`}
+              aria-selected={active}
+              aria-controls="tx-panel"
+              tabIndex={active ? 0 : -1}
+              onClick={() => {
+                setPicked(d.date);
+                setConfirmId(null);
+              }}
+              className={`min-h-14 shrink-0 rounded-xl border-2 px-3 py-1.5 text-left text-sm ${active ? "border-ink bg-ink text-white" : "border-rule bg-panel text-ink hover:border-ink-soft"}`}
+            >
+              <span className="block font-semibold">{d.label}</span>
+              <span className={`block ${active ? "text-white/85" : "text-ink-soft"}`}>{shortDate(d.date)}</span>
+              {total > 0 && <span className={`block font-semibold tabular-nums ${active ? "text-white" : "text-ink"}`}>{money(total)}</span>}
+            </button>
+          );
+        })}
+      </div>
+
+      <div id="tx-panel" role="tabpanel" aria-labelledby={`tx-tab-${activeDate}`} className="border-t border-rule">
+        <div className="flex items-baseline justify-between gap-3 px-4 py-3">
+          <p className="text-base font-semibold">{shortDate(activeDate ?? data.tripStart)}</p>
+          <p className="text-sm text-ink-soft">
+            {items.length === 0 ? (
+              "No spending"
+            ) : (
+              <>
+                <span className="font-semibold text-ink tabular-nums">{money(spent)}</span> across {items.length} {items.length === 1 ? "item" : "items"}
+              </>
+            )}
+          </p>
+        </div>
+
+        {items.length === 0 ? (
+          <p className="px-4 pb-5 text-base text-ink-soft">Nothing recorded for this day. Add a transaction above.</p>
+        ) : (
+          <ul className="divide-y divide-rule border-t border-rule">
+            {items.map((t) => {
+              const split = splitText(t, name, money);
+              const confirming = confirmId === t.id;
+              return (
+                <li key={t.id} className="px-4 py-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <p className="min-w-0 text-base font-semibold text-balance">
+                      {t.description}
+                      {t.kind === "settlement" && <span className="ml-2 rounded bg-ground px-1.5 py-0.5 align-middle text-sm font-medium text-ink-soft">Settlement</span>}
+                    </p>
+                    <p className="shrink-0 text-right text-base font-semibold tabular-nums">
+                      {money(t.amountBase)}
+                      {t.currency !== data.baseCurrency && <span className="block text-sm font-normal text-ink-soft">{formatMoney(t.amount, t.currency)}</span>}
+                    </p>
+                  </div>
+                  <p className="mt-0.5 text-sm text-ink-soft">
+                    {[t.kind === "settlement" ? null : t.category.charAt(0).toUpperCase() + t.category.slice(1), t.place, `Paid by ${name(t.paidBy)}`].filter(Boolean).join(" · ")}
+                  </p>
+                  <div className="mt-1 flex items-center justify-between gap-3">
+                    <p className="min-w-0 text-sm text-ink-soft">{split}</p>
+                    <button
+                      className={`inline-flex min-h-11 shrink-0 items-center rounded-lg px-3 text-sm font-semibold ${confirming ? "bg-alert text-white" : "text-ink-soft hover:text-ink"}`}
+                      onClick={() => {
+                        if (!confirming) return setConfirmId(t.id);
+                        setConfirmId(null);
+                        act(send("DELETE", `/api/trips/${data.tripId}/transactions/${t.id}`));
+                      }}
+                      onBlur={() => setConfirmId((c) => (c === t.id ? null : c))}
+                      aria-label={confirming ? `Confirm delete ${t.description}` : `Delete ${t.description}`}
+                    >
+                      {confirming ? "Tap again to delete" : "Delete"}
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
     </section>
   );
 }

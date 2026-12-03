@@ -34,8 +34,22 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/trips/[
   if (!parsed.success) return badRequest("Invalid transaction: " + parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; "));
   const b = parsed.data;
 
-  const { data: trip } = await supabase.from("trips").select("id, base_currency, fx").eq("id", tripId).maybeSingle();
+  const { data: trip } = await supabase.from("trips").select("id, base_currency, fx, timezone").eq("id", tripId).maybeSingle();
   if (!trip) return badRequest("Trip not found", 404);
+
+  // ---- an expense belongs to a place that is in the itinerary; it is dated to that place's day
+  let incurredOn = b.incurredOn;
+  if (b.kind === "expense") {
+    if (!b.placeId) return badRequest("Choose the place this was spent at.", 422);
+    const { data: stops } = await supabase.from("stops").select("day_id").eq("trip_id", tripId).eq("place_id", b.placeId);
+    if (!stops || stops.length === 0) return badRequest("That place isn't in the itinerary. Add it to a day first.", 422);
+    if (!incurredOn) {
+      const { data: days } = await supabase.from("days").select("date").eq("trip_id", tripId).in("id", stops.map((s) => s.day_id)).order("date");
+      const dates = (days ?? []).map((d) => d.date as string);
+      const today = new Date().toLocaleDateString("en-CA", { timeZone: trip.timezone ?? "UTC" });
+      incurredOn = dates.includes(today) ? today : dates[0];
+    }
+  }
 
   // ---- currency -> base currency
   let rate: number;
@@ -73,7 +87,7 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/trips/[
     p_fx_rate: rate,
     p_amount_base: fromCents(baseCents),
     p_paid_by: b.paidBy,
-    p_incurred_on: b.incurredOn ?? new Date().toISOString().slice(0, 10),
+    p_incurred_on: incurredOn ?? new Date().toISOString().slice(0, 10),
     p_splits: shares.map((s) => ({ member_id: s.memberId, share: fromCents(s.shareCents) })),
   });
   if (error) return badRequest(error.message, error.code === "42501" ? 403 : 422);
