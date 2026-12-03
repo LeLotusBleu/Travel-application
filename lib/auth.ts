@@ -22,6 +22,12 @@ export const requireUser = cache(async () => {
   return { supabase, user };
 });
 
+/** The signed-in user's own display name (RLS only lets them read their own row here), falling back to the email prefix. */
+export async function getDisplayName(supabase: Awaited<ReturnType<typeof createClient>>, user: { id: string; email?: string }) {
+  const { data } = await supabase.from("profiles").select("display_name").eq("id", user.id).maybeSingle();
+  return data?.display_name?.trim() || user.email?.split("@")[0] || "You";
+}
+
 /** For route handlers: the signed-in user, or a 401 response to return. */
 export async function apiUser() {
   const supabase = await createClient();

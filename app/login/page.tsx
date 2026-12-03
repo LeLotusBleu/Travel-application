@@ -33,8 +33,12 @@ export default function LoginPage() {
         password,
         options: { data: { display_name: name || email.split("@")[0] } },
       });
-      if (error) setError(error.message);
-      else if (data.session) {
+      if (error) {
+        setError(/rate limit/i.test(error.message) ? "Too many sign-up emails have been sent. Please try again later." : error.message);
+      } else if (data.user && data.user.identities?.length === 0) {
+        // Supabase hides whether an address is registered by returning a user with no identities.
+        setError("That email already has an account. Sign in instead.");
+      } else if (data.session) {
         router.push("/trips");
         router.refresh();
       } else {
@@ -52,7 +56,7 @@ export default function LoginPage() {
         {mode === "signup" && (
           <label className="block text-sm">
             Your name
-            <input className="mt-1 w-full rounded border border-stone-300 px-3 py-2" value={name} onChange={(e) => setName(e.target.value)} />
+            <input required maxLength={60} autoComplete="name" className="mt-1 w-full rounded border border-stone-300 px-3 py-2" value={name} onChange={(e) => setName(e.target.value)} />
           </label>
         )}
         <label className="block text-sm">
