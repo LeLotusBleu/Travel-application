@@ -4,6 +4,7 @@ import { useState } from "react";
 import { colourFor } from "../MapView";
 import type { RouteStep, Spot } from "@/lib/ai/schemas";
 import { Icon, type IconName } from "./icons";
+import { MiniMap } from "./MiniMap";
 
 export type Found = { lat: number; lng: number; address: string | null; rating: number | null; ratings: number | null; price: number | null; url: string | null; photo: string | null };
 
@@ -41,8 +42,9 @@ export function SpotCard({ spot, price, found, originName, km, lang, dayLabel, d
           // eslint-disable-next-line @next/next/no-img-element -- Google-hosted photo URL, not a static asset
           <img src={photo} alt={`${spot.name}, from Google Maps`} loading="lazy" referrerPolicy="no-referrer" onError={() => setImgFailed(true)} className="size-full object-cover" />
         ) : (
-          <div aria-hidden="true" className="relative flex size-full items-center justify-center bg-gradient-to-b from-[#0b2a4a] via-[#0a5a9c] to-[#ffb36b]">
+          <div aria-hidden={found ? undefined : "true"} className="relative flex size-full items-center justify-center bg-gradient-to-b from-[#0b2a4a] via-[#0a5a9c] to-[#ffb36b]">
             <Icon name={spot.kind === "restaurant" ? "utensils" : "landmark"} className="size-16 text-white/85" />
+            {found && <MiniMap lat={found.lat} lng={found.lng} label={spot.name} />}
             {loadingPhoto && <div className="shimmer absolute inset-0" />}
           </div>
         )}
