@@ -1,5 +1,5 @@
 ---
-name: Trip Planner
+name: JapanGoGo
 description: A day laid out as one station-signage line: numbered roundels, mode-coloured legs, and a signal-yellow Next stop.
 colors:
   ground: "#f4f7f9"
@@ -126,7 +126,7 @@ components:
     padding: "0 16px"
 ---
 
-# Design System: Trip Planner
+# Design System: JapanGoGo
 
 ## Overview
 

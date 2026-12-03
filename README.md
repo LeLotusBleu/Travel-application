@@ -1,4 +1,4 @@
-# Trip Planner
+# JapanGoGo
 
 Plan a trip from a JSON itinerary, look up transit routes with NAVITIME, record what you spend at each place, and split costs between travelers.
 

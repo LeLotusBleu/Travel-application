@@ -14,7 +14,7 @@ export function AppHeader({ email }: { email: string | undefined }) {
               <path d="m8 21 2-4M16 21l-2-4" />
             </svg>
           </span>
-          Trip Planner
+          JapanGoGo
         </Link>
         <form action="/auth/signout" method="post" className="flex items-center gap-3 text-sm text-white/80">
           <span className="hidden sm:inline">{email}</span>

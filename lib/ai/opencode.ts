@@ -49,7 +49,7 @@ async function callStream(messages: ChatMessage[], responseFormat: unknown, sess
       "content-type": "application/json",
       authorization: `Bearer ${key}`,
       // OpenCode Go asks every client to identify itself and send a session id (routing and prompt caching).
-      "user-agent": "trip-planner/1.0",
+      "user-agent": "japangogo/1.0",
       "x-opencode-session": sessionId,
     },
     body: JSON.stringify({ model: MODEL, messages, response_format: responseFormat, max_tokens: 8000, stream: true, ...(EFFORT ? { reasoning_effort: EFFORT } : {}) }),

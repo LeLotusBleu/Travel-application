@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "generatedAt": "2026-12-03T00:00:00.000Z",
-  "title": "Design System: Trip Planner",
+  "title": "Design System: JapanGoGo",
   "extensions": {
     "colorMeta": {
       "ground": { "role": "neutral", "displayName": "Cool Ground", "canonical": "#f4f7f9", "tonalRamp": ["#0e1317", "#1f2a33", "#34434f", "#566672", "#8797a3", "#b4c1ca", "#dbe4ea", "#f4f7f9"] },
@@ -91,7 +91,7 @@
       "kind": "nav",
       "refersTo": "app-header",
       "description": "Sticky ink bar with wordmark and ghost sign-out.",
-      "html": "<header class=\"ds-header\"><span class=\"ds-mark\">Trip Planner</span><button class=\"ds-ghost\">Sign out</button></header>",
+      "html": "<header class=\"ds-header\"><span class=\"ds-mark\">JapanGoGo</span><button class=\"ds-ghost\">Sign out</button></header>",
       "css": ".ds-header { display:flex; align-items:center; justify-content:space-between; padding:8px 16px; background:var(--color-ink,#0f1b2a); color:#fff; } .ds-mark { font:600 18px/1.45 inherit; letter-spacing:-0.025em; } .ds-ghost { min-height:44px; padding:0 12px; border:1px solid rgba(255,255,255,0.3); border-radius:8px; background:transparent; color:rgba(255,255,255,0.8); font:500 14px/1.45 inherit; } .ds-ghost:hover { background:rgba(255,255,255,0.1); }"
     },
     {

@@ -35,7 +35,7 @@ Combines timetable-based Japan transit routing (NAVITIME) with a per-stop itiner
 
 ## Brand Commitments
 
-None confirmed. The product is named "Trip Planner" in the interface. No logo or visual identity has been fixed.
+None confirmed. The product is named "JapanGoGo" in the interface. No logo or visual identity has been fixed.
 
 ## Evidence on Hand
 

@@ -29,7 +29,7 @@ export async function proxy(request: NextRequest) {
   const { data } = await supabase.auth.getClaims();
   const signedIn = Boolean(data?.claims);
   const { pathname } = request.nextUrl;
-  const isPublic = pathname === "/login";
+  const isPublic = pathname === "/login" || pathname === "/";
 
   if (!signedIn && !isPublic) {
     if (pathname.startsWith("/api/")) {
@@ -40,6 +40,7 @@ export async function proxy(request: NextRequest) {
     redirect.search = "";
     return NextResponse.redirect(redirect);
   }
+  // Signed-in visitors skip the landing page and the login form.
   if (signedIn && isPublic) {
     const redirect = request.nextUrl.clone();
     redirect.pathname = "/trips";

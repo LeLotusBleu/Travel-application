@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { CityTile, cityFromName } from "@/components/CityTile";
 import { ImportTripForm } from "@/components/ImportTripForm";
+import { TripRow } from "@/components/TripRow";
 import { TripDates } from "@/components/TripDates";
 import { requireUser } from "@/lib/auth";
 
 export default async function TripsPage() {
   const { supabase, user } = await requireUser();
-  const { data: trips, error } = await supabase.from("trips").select("id, name, start_date, end_date").order("start_date", { ascending: true });
+  const { data: trips, error } = await supabase.from("trips").select("id, name, start_date, end_date, owner_id").order("start_date", { ascending: true });
 
   // Who is on each trip.
   const ids = (trips ?? []).map((t) => t.id);
@@ -30,10 +31,8 @@ export default async function TripsPage() {
           const city = cityFromName(t.name);
           return (
             <li key={t.id}>
-              <Link
-                href={`/trips/${t.id}`}
-                className="group flex items-center gap-4 rounded-2xl border border-rule bg-panel p-3 shadow-sm hover:border-ink-soft sm:gap-5 sm:p-4"
-              >
+              <TripRow tripId={t.id} name={t.name} canDelete={t.owner_id === user.id}>
+              <Link href={`/trips/${t.id}`} className="group flex items-center gap-4 p-3 hover:bg-ground sm:gap-5 sm:p-4">
                 {city && <CityTile city={city} />}
                 <span className="min-w-0 flex-1 space-y-1.5">
                   <span className="block text-lg font-semibold leading-snug text-balance">{t.name}</span>
@@ -56,6 +55,7 @@ export default async function TripsPage() {
                   <path d="m7.5 4.5 5.5 5.5-5.5 5.5" />
                 </svg>
               </Link>
+              </TripRow>
             </li>
           );
         })}
