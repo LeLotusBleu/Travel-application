@@ -541,6 +541,8 @@ function SpendForm({ trip, stop, members, run, onDone }: { trip: TripView; stop:
   const [currency, setCurrency] = useState(trip.fx?.from ?? trip.baseCurrency);
   const [fxRate, setFxRate] = useState("");
   const [paidBy, setPaidBy] = useState(members.find((m) => m.isMe)?.id ?? members[0]?.id ?? "");
+  // Default to a spend for the payer alone; splitting with others is a deliberate choice.
+  const [shared, setShared] = useState(false);
   const [among, setAmong] = useState<string[]>(members.map((m) => m.id));
   const [msg, setMsg] = useState<string | null>(null);
   const needsRate = currency.toUpperCase() !== trip.baseCurrency && currency.toUpperCase() !== trip.fx?.from;
@@ -549,7 +551,7 @@ function SpendForm({ trip, stop, members, run, onDone }: { trip: TripView; stop:
     e.preventDefault();
     const n = Number(amount);
     if (!(n > 0)) return setMsg("Enter an amount greater than zero.");
-    if (among.length === 0) return setMsg("Pick at least one person to split between.");
+    if (shared && among.length === 0) return setMsg("Pick at least one person to split between.");
     const body = {
       description: description.trim() || `${category} at ${stop.place.name}`,
       category,
@@ -558,7 +560,7 @@ function SpendForm({ trip, stop, members, run, onDone }: { trip: TripView; stop:
       fxRate: needsRate ? Number(fxRate) : undefined,
       placeId: stop.place.id,
       paidBy,
-      split: { mode: "equal", members: among.map((memberId) => ({ memberId })) },
+      split: { mode: "equal", members: (shared ? among : [paidBy]).map((memberId) => ({ memberId })) },
     };
     if (needsRate && !(body.fxRate! > 0)) return setMsg(`Enter the exchange rate: 1 ${body.currency} = ? ${trip.baseCurrency}`);
     if (await run(call("POST", `/api/trips/${trip.id}/transactions`, body))) onDone();
@@ -588,13 +590,23 @@ function SpendForm({ trip, stop, members, run, onDone }: { trip: TripView; stop:
             ))}
           </select>
         </label>
-        <span>Split equally between:</span>
-        {members.map((m) => (
-          <label key={m.id} className="flex min-h-11 items-center gap-2">
-            <input type="checkbox" className="size-5" checked={among.includes(m.id)} onChange={(e) => setAmong(e.target.checked ? [...among, m.id] : among.filter((x) => x !== m.id))} />
-            {m.label}
+        {members.length > 1 && (
+          <label className="flex min-h-11 items-center gap-2">
+            <input type="checkbox" className="size-5" checked={shared} onChange={(e) => setShared(e.target.checked)} />
+            Split with others
           </label>
-        ))}
+        )}
+        {shared && (
+          <>
+            <span>Split equally between:</span>
+            {members.map((m) => (
+              <label key={m.id} className="flex min-h-11 items-center gap-2">
+                <input type="checkbox" className="size-5" checked={among.includes(m.id)} onChange={(e) => setAmong(e.target.checked ? [...among, m.id] : among.filter((x) => x !== m.id))} />
+                {m.label}
+              </label>
+            ))}
+          </>
+        )}
       </div>
       <div className="flex items-center gap-3">
         <button className={btnPrimary}>Save spend</button>
