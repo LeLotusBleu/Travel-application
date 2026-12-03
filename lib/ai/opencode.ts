@@ -43,7 +43,7 @@ type Delta = { content: string; reasoning: string };
 const issueSummary = (e: z.ZodError) => JSON.stringify(e.issues.slice(0, 4).map((i) => ({ path: i.path.join("."), code: i.code, message: i.message })));
 
 /** One streaming chat-completions request. Calls `onDelta` for every chunk and returns the full content. */
-async function callStream(messages: ChatMessage[], responseFormat: unknown, sessionId: string, onDelta: (d: Delta) => void): Promise<string> {
+async function callStream(messages: ChatMessage[], responseFormat: unknown, sessionId: string, onDelta: (d: Delta) => void, effort: string = EFFORT): Promise<string> {
   const key = process.env.OPENCODE_GO_API_KEY;
   if (!key) throw new AiError("AI is not configured: set OPENCODE_GO_API_KEY (or AI_MOCK=true).", 503);
   const res = await fetch(`${BASE_URL}/chat/completions`, {
@@ -55,7 +55,7 @@ async function callStream(messages: ChatMessage[], responseFormat: unknown, sess
       "user-agent": "japangogo/1.0",
       "x-opencode-session": sessionId,
     },
-    body: JSON.stringify({ model: MODEL, messages, response_format: responseFormat, max_tokens: 8000, stream: true, ...(EFFORT ? { reasoning_effort: EFFORT } : {}) }),
+    body: JSON.stringify({ model: MODEL, messages, response_format: responseFormat, max_tokens: 8000, stream: true, ...(effort ? { reasoning_effort: effort } : {}) }),
     signal: AbortSignal.timeout(58_000),
   });
   if (!res.ok || !res.body) {
@@ -112,6 +112,8 @@ export async function chatJsonStream<S extends z.ZodType, I extends z.ZodType>(o
   itemSchema: I;
   handlers: StreamHandlers<z.infer<I>>;
   sessionId?: string;
+  /** Reasoning effort for this call; defaults to OPENCODE_GO_REASONING ("low"). "none" skips thinking. */
+  effort?: string;
 }): Promise<z.infer<S> | null> {
   const { messages, schema, name, arrayKey, itemSchema, handlers } = opts;
   const sessionId = opts.sessionId ?? crypto.randomUUID();
@@ -136,7 +138,7 @@ export async function chatJsonStream<S extends z.ZodType, I extends z.ZodType>(o
         }
       }
       handlers.onProgress(chars, thinking);
-    });
+    }, opts.effort);
   };
 
   let content: string;
