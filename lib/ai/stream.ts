@@ -2,7 +2,7 @@
 export type AiEvent =
   | { t: "stage"; id: string }
   | { t: "progress"; chars: number; thinking: boolean }
-  | { t: "meta"; origin: unknown; video: unknown; evidence?: unknown }
+  | { t: "meta"; origin: unknown; video: unknown; evidence?: unknown; tripId?: string }
   | { t: "item"; data: unknown }
   | { t: "done"; summary?: string | null; caveats?: string | null }
   | { t: "error"; message: string };

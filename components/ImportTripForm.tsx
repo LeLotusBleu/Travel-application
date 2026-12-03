@@ -1,7 +1,17 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { RunProgress, type StageDef } from "./ai/Progress";
+import { useAiRun } from "./ai/useAiRun";
+import type { PlanPlace } from "@/lib/ai/trip-from-image";
+
+const STAGES: StageDef[] = [
+  { id: "read", label: "Reading", doing: "Reading the picture" },
+  { id: "ai", label: "Planning", doing: "Working out the days" },
+  { id: "create", label: "Creating", doing: "Creating your trip" },
+  { id: "pin", label: "Pinning", doing: "Finding each place on the map" },
+];
 
 export function ImportTripForm() {
   const router = useRouter();
@@ -10,6 +20,23 @@ export function ImportTripForm() {
   const [over, setOver] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { state, start, cancel } = useAiRun<PlanPlace, { tripId?: string }>();
+  const running = state.phase === "running";
+
+  async function readPicture(file: File) {
+    setError(null);
+    const form = new FormData();
+    form.append("image", file);
+    await start("/api/trips/import/image", form);
+  }
+
+  const tripId = state.meta?.tripId;
+  useEffect(() => {
+    if (state.phase === "done" && tripId) {
+      router.push(`/trips/${tripId}`);
+      router.refresh();
+    }
+  }, [state.phase, tripId, router]);
 
   async function importFile(file: File) {
     setFileName(file.name);
@@ -35,7 +62,7 @@ export function ImportTripForm() {
         e.preventDefault();
         setOver(false);
         const f = e.dataTransfer.files?.[0];
-        if (f && !busy) void importFile(f);
+        if (f && !busy && !running) void (f.type.startsWith("image/") ? readPicture(f) : importFile(f));
       }}
       className={`rounded-2xl border-2 border-dashed p-5 text-center sm:p-6 ${over ? "border-sign bg-ground" : "border-rule bg-panel"}`}
     >
@@ -69,6 +96,27 @@ export function ImportTripForm() {
           {error}
         </p>
       )}
+
+      <div className="mx-auto mt-5 max-w-xl border-t border-rule pt-5 text-left">
+        <h3 className="text-base font-semibold">Or start from a picture</h3>
+        <p className="mt-1 text-base text-ink-soft">A screenshot or photo of an itinerary, blog plan or booking summary. We read the days, hotels and places, build the trip and pin the places on the map.</p>
+        <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" aria-label="Itinerary picture" disabled={running || busy} className="mt-3 text-sm" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void readPicture(f); }} />
+        {running && (
+          <div className="mt-3">
+            <RunProgress stages={STAGES} state={state} noun="place" onCancel={cancel} />
+            {state.items.length > 0 && (
+              <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="Places found so far">
+                {state.items.map((p) => (
+                  <li key={p.key} className="rise-in rounded-full border border-rule bg-ground px-3 py-1 text-sm">
+                    {p.name}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+        {state.phase === "error" && <p role="alert" className="mt-2 text-base font-medium text-alert">{state.error}</p>}
+      </div>
     </section>
   );
 }
