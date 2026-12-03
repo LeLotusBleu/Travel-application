@@ -39,6 +39,9 @@ export function extractJson(text: string): unknown {
 
 type Delta = { content: string; reasoning: string };
 
+/** The first few validation problems, short enough for a server log line. */
+const issueSummary = (e: z.ZodError) => JSON.stringify(e.issues.slice(0, 4).map((i) => ({ path: i.path.join("."), code: i.code, message: i.message })));
+
 /** One streaming chat-completions request. Calls `onDelta` for every chunk and returns the full content. */
 async function callStream(messages: ChatMessage[], responseFormat: unknown, sessionId: string, onDelta: (d: Delta) => void): Promise<string> {
   const key = process.env.OPENCODE_GO_API_KEY;
@@ -127,6 +130,8 @@ export async function chatJsonStream<S extends z.ZodType, I extends z.ZodType>(o
           if (parsed.success) {
             emitted++;
             handlers.onItem(parsed.data);
+          } else {
+            console.error(`[ai] ${name}: an item was rejected: ${issueSummary(parsed.error)}`);
           }
         }
       }
@@ -142,8 +147,20 @@ export async function chatJsonStream<S extends z.ZodType, I extends z.ZodType>(o
     content = await run({ type: "json_object" });
   }
 
-  const whole = schema.safeParse(extractJson(content));
+  // Models sometimes cut off (token limit) or wrap the JSON in prose. Items already streamed to the traveller
+  // are still good, so keep them; with nothing shown yet, ask once more before giving up.
+  let json: unknown;
+  try {
+    json = extractJson(content);
+  } catch {
+    console.error(`[ai] unreadable reply for ${name} (${content.length} chars, ${emitted} items shown): ${content.slice(0, 200)} ... ${content.slice(-200)}`);
+    if (emitted > 0) return null;
+    json = extractJson(await run({ type: "json_object" }));
+  }
+
+  const whole = schema.safeParse(json);
   if (whole.success) return whole.data;
+  console.error(`[ai] ${name}: reply did not match the schema (${emitted} items shown): ${issueSummary(whole.error)}`);
   if (emitted > 0) return null; // we already showed good items; skip the trailing summary
   throw new AiError("The AI reply did not match the expected shape. Try again.");
 }
