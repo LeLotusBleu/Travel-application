@@ -7,13 +7,14 @@ import { requireUser } from "@/lib/auth";
 
 export default async function TripsPage() {
   const { supabase, user } = await requireUser();
-  const { data: trips, error } = await supabase.from("trips").select("id, name, start_date, end_date, owner_id").order("start_date", { ascending: true });
-
-  // Who is on each trip.
-  const ids = (trips ?? []).map((t) => t.id);
-  const { data: members } = ids.length ? await supabase.from("trip_members").select("trip_id, label, user_id").in("trip_id", ids).order("created_at") : { data: [] };
+  // One round trip: each trip with its travellers nested.
+  const { data: trips, error } = await supabase
+    .from("trips")
+    .select("id, name, start_date, end_date, owner_id, trip_members(label, user_id)")
+    .order("start_date", { ascending: true })
+    .order("created_at", { referencedTable: "trip_members", ascending: true });
   const byTrip = new Map<string, { label: string; me: boolean }[]>();
-  for (const m of members ?? []) byTrip.set(m.trip_id, [...(byTrip.get(m.trip_id) ?? []), { label: m.label, me: m.user_id === user.id }]);
+  for (const t of trips ?? []) byTrip.set(t.id, (t.trip_members ?? []).map((m: { label: string; user_id: string | null }) => ({ label: m.label, me: m.user_id === user.id })));
 
   return (
     <div className="space-y-6">

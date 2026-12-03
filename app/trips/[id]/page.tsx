@@ -24,10 +24,10 @@ export default async function ItineraryPage({ params }: PageProps<"/trips/[id]">
     supabase.from("days").select("id, date, title, city, notes").eq("trip_id", id).order("date"),
     supabase
       .from("stops")
-      .select("id, day_id, position, planned_start, fixed, optional, note, place:places(*)")
+      .select("id, day_id, position, planned_start, fixed, optional, note, place:places(id, name, name_ja, kind, lat, lng, coords_approx, needs_geocoding)")
       .eq("trip_id", id)
       .order("position"),
-    supabase.from("places").select("*").eq("trip_id", id).order("name"),
+    supabase.from("places").select("id, name, name_ja, kind, lat, lng, coords_approx, needs_geocoding").eq("trip_id", id).order("name"),
     supabase.from("transactions").select("place_id, amount_base").eq("trip_id", id).eq("kind", "expense").not("place_id", "is", null),
     supabase.from("trip_members").select("id, label, user_id").eq("trip_id", id).order("created_at"),
   ]);
