@@ -8,24 +8,25 @@ export default async function FinancesPage({ params }: PageProps<"/trips/[id]/fi
   const { id } = await params;
   const { supabase, user } = await requireUser();
 
-  const [tripRes, membersRes, txRes, splitRes, budgetRes, placesRes, daysRes, stopsRes] = await Promise.all([
-    supabase.from("trips").select("id, owner_id, base_currency, fx, start_date, end_date, timezone").eq("id", id).maybeSingle(),
-    supabase.from("trip_members").select("id, label, user_id").eq("trip_id", id).order("created_at"),
-    supabase.from("transactions").select("id, kind, description, category, amount, currency, amount_base, paid_by, incurred_on, place_id, created_at").eq("trip_id", id).order("incurred_on", { ascending: false }).order("created_at", { ascending: false }),
-    supabase.from("transaction_splits").select("transaction_id, member_id, share_base").eq("trip_id", id),
-    supabase.from("budget_items").select("id, label, category, amount_base, original_amount, original_currency, estimated").eq("trip_id", id),
-    supabase.from("places").select("id, name").eq("trip_id", id),
-    supabase.from("days").select("id, date").eq("trip_id", id).order("date"),
-    supabase.from("stops").select("place_id, day_id, position").eq("trip_id", id),
-  ]);
-  if (!tripRes.data) notFound();
-  const failed = [membersRes, txRes, splitRes, budgetRes, placesRes, daysRes, stopsRes].find((r) => r.error);
-  if (failed?.error) return <p role="alert" className="text-red-600">Could not load finances: {failed.error.message}</p>;
+  // One round trip: the trip with its ledger, budget and itinerary nested.
+  const { data: t, error } = await supabase
+    .from("trips")
+    .select(
+      "id, owner_id, base_currency, fx, start_date, end_date, timezone, trip_members(id, label, user_id, created_at), transactions(id, kind, description, category, amount, currency, amount_base, paid_by, incurred_on, place_id, created_at), transaction_splits(transaction_id, member_id, share_base), budget_items(id, label, category, amount_base, original_amount, original_currency, estimated), places(id, name), days(id, date), stops(place_id, day_id, position)",
+    )
+    .eq("id", id)
+    .order("created_at", { referencedTable: "trip_members" })
+    .order("incurred_on", { referencedTable: "transactions", ascending: false })
+    .order("created_at", { referencedTable: "transactions", ascending: false })
+    .order("date", { referencedTable: "days" })
+    .maybeSingle();
+  if (error) return <p role="alert" className="text-red-600">Could not load finances: {error.message}</p>;
+  if (!t) notFound();
 
-  const members = membersRes.data ?? [];
-  const txs = txRes.data ?? [];
+  const members = t.trip_members;
+  const txs = t.transactions;
   const splitsByTx = new Map<string, { memberId: string; shareBase: number }[]>();
-  for (const s of splitRes.data ?? []) {
+  for (const s of t.transaction_splits) {
     const list = splitsByTx.get(s.transaction_id) ?? [];
     list.push({ memberId: s.member_id, shareBase: Number(s.share_base) });
     splitsByTx.set(s.transaction_id, list);
@@ -40,12 +41,12 @@ export default async function FinancesPage({ params }: PageProps<"/trips/[id]/fi
     return <p role="alert" className="text-red-600">The ledger is inconsistent: {e instanceof Error ? e.message : "unknown error"}</p>;
   }
 
-  const placeName = new Map((placesRes.data ?? []).map((p) => [p.id, p.name]));
+  const placeName = new Map(t.places.map((p) => [p.id, p.name]));
 
   // Only places that are in the itinerary can be tagged on a transaction, listed in itinerary order with the day of their first stop.
-  const dayOrder = new Map((daysRes.data ?? []).map((d, i) => [d.id, { index: i + 1, date: d.date as string }]));
+  const dayOrder = new Map(t.days.map((d, i) => [d.id, { index: i + 1, date: d.date as string }]));
   const firstStop = new Map<string, { index: number; date: string; position: number }>();
-  for (const s of stopsRes.data ?? []) {
+  for (const s of t.stops) {
     const d = dayOrder.get(s.day_id);
     if (!d || !placeName.has(s.place_id)) continue;
     const prev = firstStop.get(s.place_id);
@@ -54,7 +55,6 @@ export default async function FinancesPage({ params }: PageProps<"/trips/[id]/fi
   const itineraryPlaces = [...firstStop.entries()]
     .sort((a, b) => a[1].index - b[1].index || a[1].position - b[1].position)
     .map(([placeId, f]) => ({ id: placeId, name: placeName.get(placeId) ?? "", day: f.index }));
-  const t = tripRes.data;
   const data: FinanceData = {
     tripId: t.id,
     baseCurrency: t.base_currency,
@@ -79,7 +79,7 @@ export default async function FinancesPage({ params }: PageProps<"/trips/[id]/fi
       place: x.place_id ? (placeName.get(x.place_id) ?? null) : null,
       splits: splitsByTx.get(x.id) ?? [],
     })),
-    budget: (budgetRes.data ?? []).map((b) => ({ id: b.id, label: b.label, category: b.category, amountBase: b.amount_base === null ? null : Number(b.amount_base), estimated: b.estimated })),
+    budget: t.budget_items.map((b) => ({ id: b.id, label: b.label, category: b.category, amountBase: b.amount_base === null ? null : Number(b.amount_base), estimated: b.estimated })),
     places: itineraryPlaces,
   };
 
