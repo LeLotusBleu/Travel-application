@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Itinerary } from "../import";
 import { zonedToIso } from "./booking";
+import { sourceNoteFor } from "./trip-prompt";
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -39,7 +40,7 @@ const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 
 /** Turns what the model read into the itinerary the importer already understands. Unknown place refs are dropped. */
-export function planToItinerary(plan: TripPlan, baseCurrency: string): Itinerary {
+export function planToItinerary(plan: TripPlan, baseCurrency: string, source: "image" | "text" = "image"): Itinerary {
   const byKind = (k: PlanPlace["kind"]) =>
     plan.places.filter((p) => p.kind === k).map((p) => ({ id: p.key, name: p.name, address: p.address, notes: p.notes, lat: null, lng: null, needsGeocoding: true }));
   const known = new Set(plan.places.map((p) => p.key));
@@ -63,7 +64,7 @@ export function planToItinerary(plan: TripPlan, baseCurrency: string): Itinerary
       baseCurrency,
       timezone: plan.timezone,
       travelers: Array.from({ length: plan.travelers }, (_, i) => ({ id: `t${i + 1}`, label: `Traveler ${i + 1}` })),
-      sourceNote: `Created from an uploaded image. ${plan.summary}`,
+      sourceNote: sourceNoteFor(source, plan.summary),
     },
     hubs: byKind("hub"),
     hotels: byKind("hotel"),

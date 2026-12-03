@@ -6,28 +6,47 @@ import { DEMO_PINS, DEMO_PLAN } from "@/lib/ai/demo-plan";
 import { geocodePlace, mapLimit } from "@/lib/ai/geocode";
 import { ndjsonResponse } from "@/lib/ai/stream";
 import { planPlaceSchema, planToItinerary, tripPlanSchema, type TripPlan } from "@/lib/ai/trip-from-image";
+import { buildDraftPrompt, buildReadPrompt, cleanDescription, MAX_IMAGE_BYTES } from "@/lib/ai/trip-prompt";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-const MAX_IMAGE_BYTES = 4_000_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * Builds a trip with AI. The form carries `text` (a description: the model DRAFTS a plan), `image` (a picture of
+ * an existing plan: the model READS it), or both (the picture is context for the description).
+ */
 export async function POST(request: NextRequest) {
   const auth = await apiUser();
   if ("error" in auth) return auth.error;
 
   const form = await request.formData().catch(() => null);
+  const rawText = form?.get("text");
   const image = form?.get("image");
-  if (!(image instanceof File)) return badRequest("Choose a screenshot or photo of the itinerary.");
-  if (!/^image\/(jpeg|png|webp|gif)$/.test(image.type)) return badRequest("Images only (JPEG, PNG, WebP or GIF). For a PDF, screenshot it first.", 415);
-  if (image.size > MAX_IMAGE_BYTES) return badRequest("Image is too large (limit 4 MB).", 413);
+  const hasText = typeof rawText === "string" && rawText.trim() !== "";
+  const hasImage = image instanceof File && image.size > 0;
+  if (!hasText && !hasImage) return badRequest("Describe your trip or choose a screenshot of the itinerary.");
+
+  let text: string | null = null;
+  if (hasText) {
+    const c = cleanDescription(rawText);
+    if (c.error !== null) return badRequest(c.error, c.error.includes("too long") ? 413 : 400);
+    text = c.text;
+  }
+  if (hasImage) {
+    if (!/^image\/(jpeg|png|webp|gif)$/.test(image.type)) return badRequest("Images only (JPEG, PNG, WebP or GIF). For a PDF, screenshot it first.", 415);
+    if (image.size > MAX_IMAGE_BYTES) return badRequest("Image is too large (limit 4 MB).", 413);
+  }
   const baseCurrency = /^[A-Za-z]{3}$/.test(String(form?.get("baseCurrency") ?? "")) ? String(form?.get("baseCurrency")).toUpperCase() : "SGD";
-  const b64 = Buffer.from(await image.arrayBuffer()).toString("base64");
-  const parts: ChatPart[] = [
-    { type: "image_url", image_url: { url: `data:${image.type};base64,${b64}` } },
-    { type: "text", text: "Turn this travel plan into a trip." },
-  ];
+
+  // Text means we draft a plan; a picture alone means we read one.
+  const drafting = text !== null;
+  const source = drafting ? "text" : "image";
+  const parts: ChatPart[] = [];
+  if (hasImage) parts.push({ type: "image_url", image_url: { url: `data:${image.type};base64,${Buffer.from(await image.arrayBuffer()).toString("base64")}` } });
+  parts.push({ type: "text", text: drafting ? `Trip description from the traveller:\n${text}${hasImage ? "\n\n(A picture is attached for extra context.)" : ""}` : "Turn this travel plan into a trip." });
+  const today = new Date().toISOString().slice(0, 10);
 
   return ndjsonResponse(
     async (send) => {
@@ -43,36 +62,29 @@ export async function POST(request: NextRequest) {
         send({ t: "stage", id: "ai" });
         plan = await chatJsonStream({
           messages: [
-            {
-              role: "system",
-              content: [
-                "You read a picture of a travel plan (a screenshot, photo or printed page) and return JSON only.",
-                "Copy what is printed; never invent places, dates or times. Use null when something is not shown.",
-                "name: a short trip title. startDate/endDate: YYYY-MM-DD. If the year is missing, choose the next occurrence of those dates that has the printed weekdays, otherwise the next one in the future.",
-                "timezone: the IANA zone of the destination, e.g. Asia/Tokyo. travelers: how many people, 1 if not stated. summary: one or two sentences saying what the plan is.",
-                "places: every hotel (kind hotel), airport/station used as a transfer point (hub), sight or activity (site) and named restaurant or food stop (restaurant). One entry each, with a short unique key (p1, p2, ...). address only if printed. notes: price, nights, opening hours or other facts printed for it.",
-                "days: one per calendar day of the trip, in order. Each stop has ref (a place key), time as 24-hour HH:mm in local time or null, and a short note or null. Flights and trains that are not places go in the note of the nearest place stop. A hotel stop appears on the day of check-in.",
-                'Reply as {"name","startDate","endDate","timezone","travelers","summary","places":[{key,kind,name,address,notes}],"days":[{date,title,city,stops:[{ref,time,note}]}]}. If the picture is not a travel plan, reply with places [] and days [].',
-              ].join("\n"),
-            },
+            { role: "system", content: drafting ? buildDraftPrompt(today) : buildReadPrompt() },
             { role: "user", content: parts },
           ],
           schema: tripPlanSchema,
           itemSchema: planPlaceSchema,
           arrayKey: "places",
           name: "trip_plan",
+          // Drafting is long structured output; deliberate reasoning would blow the 60 s budget.
+          effort: drafting ? "none" : undefined,
           handlers: {
             onItem: (data) => send({ t: "item", data }),
             onProgress: (chars, thinking) => send({ t: "progress", chars, thinking }),
           },
         });
       }
-      if (!plan || plan.days.length === 0) throw new AiError("That does not look like a travel plan with days in it. Try a clearer screenshot of the itinerary.");
+      if (!plan || plan.days.length === 0) {
+        throw new AiError(drafting ? "We could not draft a trip from that. Add where you want to go and for how long, then try again." : "That does not look like a travel plan with days in it. Try a clearer screenshot of the itinerary.");
+      }
 
       send({ t: "stage", id: "create" });
       let payload;
       try {
-        payload = buildImportPayload(parseItinerary(planToItinerary(plan, baseCurrency)));
+        payload = buildImportPayload(parseItinerary(planToItinerary(plan, baseCurrency, source)));
       } catch (e) {
         if (e instanceof ImportError) throw new AiError(`The plan could not be turned into a trip. ${e.message}`);
         throw e;
@@ -97,6 +109,6 @@ export async function POST(request: NextRequest) {
       send({ t: "meta", origin: null, video: null, ...{ tripId } });
       send({ t: "done", summary: plan.summary });
     },
-    (e) => (e instanceof AiError ? e.message : "Something went wrong reading that image."),
+    (e) => (e instanceof AiError ? e.message : drafting ? "Something went wrong drafting that trip." : "Something went wrong reading that image."),
   );
 }
