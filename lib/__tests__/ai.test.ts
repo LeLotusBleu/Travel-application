@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { dayForItem, zonedToIso } from "../ai/booking";
+import { dayForItem, normalizeBookingType, zonedToIso } from "../ai/booking";
 import { extractJson } from "../ai/opencode";
-import { bookingResultSchema, spotsResultSchema } from "../ai/schemas";
+import { bookingResultSchema, type BookingItem, spotsResultSchema } from "../ai/schemas";
 
 describe("zonedToIso", () => {
   it("uses the trip's own offset, not always Japan", () => {
@@ -70,5 +70,19 @@ describe("ArrayItemExtractor", () => {
     expect(x.feed('{"summary":"hi')).toEqual([]);
     expect(x.feed('","spots":[{"name":"A"')).toEqual([]);
     expect(x.feed("}")).toEqual([{ name: "A" }]);
+  });
+});
+
+describe("normalizeBookingType", () => {
+  const base: BookingItem = { type: "train", title: "Tokyo Disney Resort Park Ticket", placeName: "Tokyo Disneyland", destinationName: null, address: null, startLocal: "2027-02-05", endLocal: null, confirmationCode: null, details: "1-Day Passport (Tokyo Disneyland)", priceAmount: null, priceCurrency: null };
+  it("turns a theme-park ticket mislabelled as a train into an activity", () => {
+    expect(normalizeBookingType(base).type).toBe("activity");
+  });
+  it("leaves a real train journey alone", () => {
+    const real = { ...base, title: "Shinkansen Nozomi 15", placeName: "Tokyo", destinationName: "Shin-Osaka", details: "Ticket, seat 7A" };
+    expect(normalizeBookingType(real).type).toBe("train");
+  });
+  it("leaves a train with no destination and no attraction wording alone", () => {
+    expect(normalizeBookingType({ ...base, title: "Rail ticket", placeName: "Tokyo Station", details: null }).type).toBe("train");
   });
 });

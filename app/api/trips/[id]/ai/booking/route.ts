@@ -1,6 +1,7 @@
 import { type NextRequest } from "next/server";
 import { apiUser, badRequest } from "@/lib/auth";
 import { aiMock, AiError, chatJsonStream, type ChatPart } from "@/lib/ai/opencode";
+import { normalizeBookingType } from "@/lib/ai/booking";
 import { bookingItemSchema, bookingResultSchema, type BookingItem } from "@/lib/ai/schemas";
 import { ndjsonResponse } from "@/lib/ai/stream";
 
@@ -46,7 +47,7 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/trips/[
       if (aiMock()) {
         for (const item of MOCK) {
           await sleep(700);
-          send({ t: "item", data: item });
+          send({ t: "item", data: normalizeBookingType(item) });
         }
         send({ t: "done" });
         return;
@@ -60,6 +61,8 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/trips/[
               "You read travel confirmations (flights, hotels, trains, tours, restaurant bookings) and return JSON only.",
               `The trip runs ${trip.start_date ?? "?"} to ${trip.end_date ?? "?"} in time zone ${trip.timezone}.`,
               "Rules: copy values exactly as printed; never invent codes, times or prices. Use null when something is not shown.",
+              "type guide: flight/train/bus/ferry/car only for a journey with a departure and an arrival place. activity = tickets and passes for an attraction, theme park, museum, tour, show or experience (e.g. a 1-Day Passport for a theme park is an activity, never a train). hotel = lodging. restaurant = a table booking. other = anything else. If unsure, use activity or other, not a transport type.",
+              "For an activity, placeName is the venue (e.g. Tokyo Disneyland) and destinationName is null; startLocal is the admission or session date.",
               "Dates/times are local to the place, as YYYY-MM-DDTHH:mm; use just YYYY-MM-DD when no time is printed, and null when no date is printed.",
               "For flights/trains put the departure airport/station in placeName and the arrival in destinationName. For hotels, startLocal is check-in, endLocal is check-out and destinationName is null. One item per booking leg.",
               'Reply as {"items":[{type,title,placeName,destinationName,address,startLocal,endLocal,confirmationCode,details,priceAmount,priceCurrency}]}. If the document is not a booking, reply {"items":[]}.',
@@ -72,7 +75,7 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/trips/[
         arrayKey: "items",
         name: "booking_items",
         handlers: {
-          onItem: (data) => send({ t: "item", data }),
+          onItem: (data) => send({ t: "item", data: normalizeBookingType(data) }),
           onProgress: (chars, thinking) => send({ t: "progress", chars, thinking }),
         },
       });
