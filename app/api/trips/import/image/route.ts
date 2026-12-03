@@ -2,6 +2,8 @@ import { type NextRequest } from "next/server";
 import { apiUser, badRequest } from "@/lib/auth";
 import { buildImportPayload, ImportError, parseItinerary } from "@/lib/import";
 import { aiMock, AiError, chatJsonStream, type ChatPart } from "@/lib/ai/opencode";
+import { DEMO_PINS, DEMO_PLAN } from "@/lib/ai/demo-plan";
+import { geocodePlace, mapLimit } from "@/lib/ai/geocode";
 import { ndjsonResponse } from "@/lib/ai/stream";
 import { planPlaceSchema, planToItinerary, tripPlanSchema, type TripPlan } from "@/lib/ai/trip-from-image";
 
@@ -10,23 +12,6 @@ export const maxDuration = 60;
 
 const MAX_IMAGE_BYTES = 4_000_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-const MOCK: TripPlan = {
-  name: "Sample trip",
-  startDate: "2027-03-14",
-  endDate: "2027-03-15",
-  timezone: "Asia/Tokyo",
-  travelers: 2,
-  summary: "Sample plan (AI_MOCK is on).",
-  places: [
-    { key: "p1", kind: "hotel", name: "Sample Hotel", address: null, notes: "2 nights" },
-    { key: "p2", kind: "site", name: "Sensō-ji", address: "Asakusa, Tokyo", notes: null },
-  ],
-  days: [
-    { date: "2027-03-14", title: "Arrive", city: "Tokyo", stops: [{ ref: "p1", time: "15:00", note: "Check in" }] },
-    { date: "2027-03-15", title: "Asakusa", city: "Tokyo", stops: [{ ref: "p2", time: "09:00", note: null }] },
-  ],
-};
 
 export async function POST(request: NextRequest) {
   const auth = await apiUser();
@@ -49,11 +34,11 @@ export async function POST(request: NextRequest) {
       send({ t: "stage", id: "read" });
       let plan: TripPlan | null;
       if (aiMock()) {
-        for (const p of MOCK.places) {
-          await sleep(600);
+        for (const p of DEMO_PLAN.places) {
+          await sleep(450);
           send({ t: "item", data: p });
         }
-        plan = MOCK;
+        plan = DEMO_PLAN;
       } else {
         send({ t: "stage", id: "ai" });
         plan = await chatJsonStream({
@@ -94,7 +79,22 @@ export async function POST(request: NextRequest) {
       }
       const { data, error } = await auth.supabase.rpc("import_trip", { p_payload: payload });
       if (error) throw new AiError(`Could not create the trip: ${error.message}`);
-      send({ t: "meta", origin: null, video: null, ...{ tripId: String(data) } });
+      const tripId = String(data);
+
+      // ---- drop a pin on each place, best effort: a miss just leaves "no pin yet"
+      send({ t: "stage", id: "pin" });
+      const cityOf = new Map<string, string>();
+      for (const d of plan.days) for (const st of d.stops) if (d.city && !cityOf.has(st.ref)) cityOf.set(st.ref, d.city);
+      const cityByName = new Map(plan.places.map((p) => [p.name, cityOf.get(p.key) ?? null]));
+      const { data: rows } = await auth.supabase.from("places").select("id, name, address").eq("trip_id", tripId).eq("needs_geocoding", true);
+      await mapLimit(rows ?? [], 5, async (row) => {
+        if (aiMock()) await sleep(120);
+        const pin = aiMock() ? (DEMO_PINS[row.name] ? { ...DEMO_PINS[row.name], address: null } : null) : await geocodePlace(row.name, cityByName.get(row.name) ?? null, row.address);
+        if (!pin) return;
+        await auth.supabase.from("places").update({ lat: pin.lat, lng: pin.lng, address: row.address ?? pin.address, needs_geocoding: false, coords_approx: false }).eq("id", row.id).eq("trip_id", tripId);
+      });
+
+      send({ t: "meta", origin: null, video: null, ...{ tripId } });
       send({ t: "done", summary: plan.summary });
     },
     (e) => (e instanceof AiError ? e.message : "Something went wrong reading that image."),
