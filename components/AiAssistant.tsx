@@ -357,13 +357,18 @@ function VideoPanel({ tripId, timezone, baseCurrency, fx, days }: { tripId: stri
 
       <div className="grid gap-4">
         {(video || origin) && (
-          <div className="rise-in flex flex-wrap items-center gap-4 rounded-xl border border-rule bg-panel p-3 sm:p-4">
+          <div className="rise-in grid overflow-hidden rounded-xl border border-rule bg-panel sm:grid-cols-[14rem_1fr]">
             {video?.thumbnail && (
-              // eslint-disable-next-line @next/next/no-img-element -- remote video thumbnail
-              <img src={video.thumbnail} alt="" referrerPolicy="no-referrer" className="h-20 w-36 rounded-lg bg-ground object-cover" onError={(e) => (e.currentTarget.style.display = "none")} />
+              <div className="relative aspect-video bg-[#0b2a4a] sm:aspect-auto">
+                {/* eslint-disable-next-line @next/next/no-img-element -- remote video thumbnail */}
+                <img src={video.thumbnail} alt="" referrerPolicy="no-referrer" className="size-full object-cover" onError={(e) => (e.currentTarget.style.display = "none")} />
+                <span aria-hidden="true" className="absolute inset-0 flex items-center justify-center bg-gradient-to-t from-black/45 to-transparent">
+                  <span className="inline-flex size-12 items-center justify-center rounded-full bg-white/95 text-ink"><Icon name="play" className="size-6" /></span>
+                </span>
+              </div>
             )}
-            <div className="min-w-0 flex-1">
-              {video && <p className="text-base font-semibold text-pretty">{video.title ?? "Short video"}</p>}
+            <div className="min-w-0 p-4 sm:p-5">
+              {video && <p className="text-lg font-semibold tracking-tight text-balance">{video.title ?? "Short video"}</p>}
               {video?.author && <p className="text-sm text-ink-soft">{video.author} · {video.source === "tiktok" ? "TikTok" : "YouTube"}</p>}
               <p className="mt-1 inline-flex items-center gap-1.5 text-sm font-semibold text-sign">
                 <Icon name="pin" className="size-4" />

@@ -83,24 +83,24 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/trips/[
       const sendMeta = (evidence: Evidence[]) => send({ t: "meta", origin, video, ...{ evidence } });
       sendMeta([captionEv, { id: "transcript", label: "Spoken words", ok: false, detail: "checking" }, { id: "frames", label: "Video frames", ok: false, detail: "checking" }, userEv]);
 
-      // ---- what is said
+      // ---- what is said and what is shown, fetched at the same time
       send({ t: "stage", id: "transcript" });
       const ytId = meta?.source === "youtube" ? youtubeVideoId(meta.url) : null;
-      let transcript: Transcript | null = null;
       let transcriptWhy = meta?.source === "tiktok" ? "TikTok only shares the title and cover image" : "no video link given";
-      if (ytId) {
-        const r = await fetchTranscript(ytId);
-        transcript = r.transcript;
-        transcriptWhy = r.reason ?? "unavailable";
-      }
+      const transcriptJob = ytId ? fetchTranscript(ytId) : Promise.resolve(null);
+      const framesJob = (async () => {
+        const t = meta?.thumbnail ? await fetchThumbnail(meta.thumbnail) : null;
+        const more = ytId ? await fetchYoutubeFrames(ytId, t ? [t] : []) : [];
+        return { thumb: t, extra: more };
+      })();
+      const r = await transcriptJob;
+      send({ t: "stage", id: "frames" });
+      const { thumb, extra } = await framesJob;
+      const transcript: Transcript | null = r?.transcript ?? null;
+      if (r) transcriptWhy = r.reason ?? "unavailable";
       const transcriptEv: Evidence = transcript
         ? { id: "transcript", label: transcript.auto ? "Spoken words (auto captions)" : "Spoken words (captions)", ok: true, detail: `${transcript.lines} lines` }
         : { id: "transcript", label: "Spoken words", ok: false, detail: transcriptWhy };
-
-      // ---- what is shown
-      send({ t: "stage", id: "frames" });
-      const thumb = meta?.thumbnail ? await fetchThumbnail(meta.thumbnail) : null;
-      const extra = ytId ? await fetchYoutubeFrames(ytId, thumb ? [thumb] : []) : [];
       const videoFrames = [...(thumb ? [thumb] : []), ...extra];
       const framesEv: Evidence = videoFrames.length
         ? { id: "frames", label: "Video frames", ok: true, detail: `${videoFrames.length} frame${videoFrames.length === 1 ? "" : "s"}${meta?.source === "tiktok" ? " (cover image only)" : ""}` }
