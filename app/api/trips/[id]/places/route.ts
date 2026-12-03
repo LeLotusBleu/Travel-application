@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { apiUser, badRequest } from "@/lib/auth";
+import { inJapan, JAPAN_ONLY } from "@/lib/japan";
 
 export const runtime = "nodejs";
 
@@ -28,6 +29,7 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/trips/[
   if (!parsed.success) return badRequest("Invalid place: " + parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; "));
   const b = parsed.data;
   if ((b.lat === null) !== (b.lng === null)) return badRequest("Give both latitude and longitude, or neither.");
+  if (b.kind !== "hub" && b.lat !== null && b.lng !== null && !inJapan(b.lat, b.lng)) return badRequest(`Those coordinates are outside Japan. ${JAPAN_ONLY}`, 422);
   if (b.dayId) {
     const { data: day } = await supabase.from("days").select("id").eq("id", b.dayId).eq("trip_id", tripId).maybeSingle();
     if (!day) return badRequest("That day does not belong to this trip", 404);

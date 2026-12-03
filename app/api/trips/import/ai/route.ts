@@ -5,6 +5,7 @@ import { aiMock, AiError, chatJsonStream, type ChatPart } from "@/lib/ai/opencod
 import { DEMO_PINS, DEMO_PLAN } from "@/lib/ai/demo-plan";
 import { geocodePlace, mapLimit } from "@/lib/ai/geocode";
 import { ndjsonResponse } from "@/lib/ai/stream";
+import { JAPAN_ONLY } from "@/lib/japan";
 import { planPlaceSchema, planToItinerary, tripPlanSchema, type TripPlan } from "@/lib/ai/trip-from-image";
 import { buildDraftPrompt, buildReadPrompt, cleanDescription, MAX_IMAGE_BYTES } from "@/lib/ai/trip-prompt";
 
@@ -80,6 +81,9 @@ export async function POST(request: NextRequest) {
       if (!plan || plan.days.length === 0) {
         throw new AiError(drafting ? "We could not draft a trip from that. Add where you want to go and for how long, then try again." : "That does not look like a travel plan with days in it. Try a clearer screenshot of the itinerary.");
       }
+
+      // Routes come from NAVITIME, which only covers Japan; refuse a plan for anywhere else before creating anything.
+      if (plan.timezone !== "Asia/Tokyo") throw new AiError(`That trip looks like it is outside Japan (${plan.timezone}). ${JAPAN_ONLY}`);
 
       send({ t: "stage", id: "create" });
       let payload;

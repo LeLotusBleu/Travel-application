@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { apiUser, badRequest } from "@/lib/auth";
+import { inJapan, JAPAN_ONLY } from "@/lib/japan";
 
 export const runtime = "nodejs";
 
@@ -23,6 +24,11 @@ export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/trips/
   const b = parsed.data;
   if ((b.lat === undefined) !== (b.lng === undefined)) return badRequest("Send latitude and longitude together.");
   if (b.lat !== undefined && (b.lat === null) !== (b.lng === null)) return badRequest("Give both latitude and longitude, or neither.");
+
+  if (typeof b.lat === "number" && typeof b.lng === "number" && !inJapan(b.lat, b.lng)) {
+    const { data: existing } = await auth.supabase.from("places").select("kind").eq("id", placeId).eq("trip_id", tripId).maybeSingle();
+    if (existing?.kind !== "hub") return badRequest(`Those coordinates are outside Japan. ${JAPAN_ONLY}`, 422);
+  }
 
   const update: Record<string, unknown> = {};
   if (b.name !== undefined) update.name = b.name;

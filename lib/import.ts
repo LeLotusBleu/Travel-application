@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { inJapan, JAPAN_ONLY } from "./japan";
 import { convertToBaseCents, fromCents } from "./money";
 
 // ---------------------------------------------------------------- input file
@@ -149,6 +150,8 @@ export function buildImportPayload(it: Itinerary): ImportPayload {
       const meta: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(p)) if (!KNOWN_PLACE_FIELDS.has(k)) meta[k] = v;
       const hasCoords = typeof p.lat === "number" && typeof p.lng === "number";
+      // Hubs (the airport you fly from) may be abroad; everything you visit must be in Japan.
+      if (kind !== "hub" && hasCoords && !inJapan(p.lat as number, p.lng as number)) throw new ImportError(`"${p.name}" is outside Japan. ${JAPAN_ONLY}`);
       places.push({
         key: p.id,
         kind,

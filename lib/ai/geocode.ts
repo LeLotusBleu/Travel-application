@@ -1,3 +1,5 @@
+import { inJapan } from "../japan";
+
 export type Pin = { lat: number; lng: number; address: string | null };
 type Fetch = typeof fetch;
 
@@ -15,7 +17,7 @@ export async function geocodePlace(name: string, city: string | null, address: s
     const res = await f(ENDPOINT, {
       method: "POST",
       headers: { "content-type": "application/json", "x-goog-api-key": key, "x-goog-fieldmask": "places.location,places.formattedAddress" },
-      body: JSON.stringify({ textQuery: [name, address ?? city].filter(Boolean).join(", "), maxResultCount: 1 }),
+      body: JSON.stringify({ textQuery: [name, address ?? city].filter(Boolean).join(", "), regionCode: "JP", maxResultCount: 1 }),
       signal: AbortSignal.timeout(opts.timeoutMs ?? 6000),
     });
     if (!res.ok) return null;
@@ -24,6 +26,7 @@ export async function geocodePlace(name: string, city: string | null, address: s
     const lat = p?.location?.latitude;
     const lng = p?.location?.longitude;
     if (typeof lat !== "number" || typeof lng !== "number") return null;
+    if (!inJapan(lat, lng)) return null; // the app only covers Japan
     return { lat, lng, address: p?.formattedAddress ?? null };
   } catch {
     return null;
