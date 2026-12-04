@@ -37,7 +37,7 @@ const VIDEO_STAGES: StageDef[] = [
 ];
 
 /** Shrink a photo to about 1600px JPEG so it fits in a request body. */
-async function shrink(file: File): Promise<File> {
+export async function shrink(file: File): Promise<File> {
   const bmp = await createImageBitmap(file).catch(() => null);
   if (!bmp) throw new Error("This browser can't read that image. Try a JPEG or PNG screenshot.");
   const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));

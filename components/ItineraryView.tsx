@@ -6,6 +6,9 @@ import { useRouter } from "next/navigation";
 import type { DayView, MemberView, PlaceView, RouteResult, StopView, TripView } from "./types";
 import { colourFor, MODE_LEGEND, type MapRoute, type MapStop } from "./MapView";
 import { ModalSheet } from "./ModalSheet";
+import { shrink } from "./AiAssistant";
+import { useAiRun } from "./ai/useAiRun";
+import type { ReceiptItem } from "@/lib/ai/schemas";
 import { NearbyEat } from "./NearbyEat";
 
 function EatIcon() {
@@ -538,6 +541,29 @@ function SpendForm({ trip, stop, members, run, onDone }: { trip: TripView; stop:
   const [msg, setMsg] = useState<string | null>(null);
   const needsRate = currency.toUpperCase() !== trip.baseCurrency && currency.toUpperCase() !== trip.fx?.from;
 
+  // Scan a receipt: AI reads the photo and only prefills the form; the traveller still presses Save.
+  const cameraRef = useRef<HTMLInputElement>(null);
+  const scan = useAiRun<ReceiptItem>((item) => {
+    if (item.merchant) setDescription(item.merchant);
+    setCategory((CATS as readonly string[]).includes(item.category) ? (item.category as (typeof CATS)[number]) : "other");
+    if (item.amount !== null && item.amount > 0) setAmount(String(item.amount));
+    if (item.currency) setCurrency(item.currency.toUpperCase());
+    setMsg(item.amount === null ? "Couldn't read a total from that receipt. Enter the amount yourself." : null);
+  });
+  const scanning = scan.state.phase === "running";
+
+  async function scanReceipt(file: File | undefined) {
+    if (!file) return;
+    try {
+      const body = new FormData();
+      body.append("image", await shrink(file));
+      setMsg(null);
+      await scan.start(`/api/trips/${trip.id}/ai/receipt`, body);
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "Could not process that photo.");
+    }
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     const n = Number(amount);
@@ -559,6 +585,15 @@ function SpendForm({ trip, stop, members, run, onDone }: { trip: TripView; stop:
 
   return (
     <form onSubmit={submit} className="mt-2 space-y-3 border-t border-rule pt-3 text-base">
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" className={btn} disabled={scanning} onClick={() => cameraRef.current?.click()}>
+          {scanning ? "Reading receipt…" : "Scan receipt"}
+        </button>
+        <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="sr-only" tabIndex={-1} aria-label="Receipt photo" onChange={(e) => { void scanReceipt(e.target.files?.[0]); e.target.value = ""; }} />
+        {scan.state.phase === "error" && <span role="alert" className="font-medium text-alert">{scan.state.error}</span>}
+        {scan.state.phase === "done" && scan.state.items.length === 0 && <span role="alert" className="font-medium text-alert">That doesn&apos;t look like a receipt. Try a clearer photo.</span>}
+        {scan.state.phase === "done" && scan.state.items.length > 0 && <span role="status" className="text-ink-soft">Filled in from your receipt. Check it, then save.</span>}
+      </div>
       <div className="flex flex-wrap gap-2">
         <input className={`${field} w-32`} placeholder="Amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Amount" autoFocus />
         <input className={`${field} w-24 uppercase`} maxLength={3} value={currency} onChange={(e) => setCurrency(e.target.value)} aria-label="Currency" />

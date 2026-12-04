@@ -25,6 +25,20 @@ export type BookingItem = z.infer<typeof bookingItemSchema>;
 export const bookingResultSchema = z.object({ items: z.array(bookingItemSchema).max(12) });
 export type BookingResult = z.infer<typeof bookingResultSchema>;
 
+/** Must match the category options in the finances form. */
+export const EXPENSE_CATEGORIES = ["food", "shopping", "activity", "transport", "accommodation", "flights", "other"] as const;
+
+export const receiptItemSchema = z.object({
+  merchant: z.string().min(1).max(200),
+  /** Grand total paid, tax included; null when not legible. */
+  amount: z.number().nonnegative().nullable(),
+  currency: z.string().length(3).nullable(),
+  category: z.enum(EXPENSE_CATEGORIES),
+});
+export type ReceiptItem = z.infer<typeof receiptItemSchema>;
+
+export const receiptResultSchema = z.object({ items: z.array(receiptItemSchema).max(1) });
+
 export const ROUTE_MODES = ["walk", "train", "bus", "express", "taxi", "other"] as const;
 
 export const routeStepSchema = z.object({
