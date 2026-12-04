@@ -10,7 +10,7 @@ export const maxDuration = 60;
 const MAX_IMAGE_BYTES = 4_000_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-const MOCK: ReceiptItem = { merchant: "Ichiran Ramen Shibuya", amount: 1980, currency: "JPY", category: "food" };
+const MOCK: ReceiptItem = { merchant: "Ichiran Ramen Shibuya (一蘭 渋谷)", amount: 1980, currency: "JPY", category: "food" };
 
 export async function POST(request: NextRequest, ctx: RouteContext<"/api/trips/[id]/ai/receipt">) {
   const { id: tripId } = await ctx.params;
@@ -44,7 +44,7 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/trips/[
             role: "system",
             content: [
               "You read one receipt or bill from a trip and return JSON only.",
-              "merchant: the shop, restaurant or provider name as printed.",
+              'merchant: the shop, restaurant or provider name in English, followed by the name as printed in parentheses when the receipt is not in English, e.g. "Ichiran Ramen (一蘭)". If the English name is not obvious, romanise it (e.g. "Matsumoto Kiyoshi") rather than inventing a translation. Keep it under 80 characters.',
               "amount: the grand total actually paid, tax included (合計 / 税込 / Total), never a subtotal (小計), a single line item, change or a tendered amount. JPY has no decimals. null if you cannot read a total.",
               "currency: ISO 4217 code (¥ on a Japanese receipt is JPY). null if unsure.",
               "category: one of food, shopping, activity, transport, accommodation, flights, other. Restaurants, cafes, bars and convenience-store meals are food; shops and souvenirs are shopping; tickets and admissions are activity; trains, taxis and buses are transport.",
